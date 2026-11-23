@@ -1,24 +1,63 @@
 # xmedia-sources
 
-xmedia 的外部数据源仓库，与主程序源码分开独立管理，**不作为内置源**，不会被 xmedia 启动时自动导入。
+xmedia 的外部数据源仓库，按领域分目录维护。主程序不再内置任何默认源，也不会在启动时自动导入，全部按需通过 JSON 手动导入。
 
 ## 导入方式
 
-在 xmedia 中进入对应领域 →「设置」→「来源」→ 鼠标移到「导入」→「导入 JSON」，选择本仓库中的 JSON 文件即可。重复导入同一个源会按 `sourceUrl` 覆盖更新。
+在 xmedia 中进入对应领域 →「设置」→「来源」→ 鼠标移到「导入」→「导入 JSON」（或「粘贴」），选择本仓库中的 JSON 文件即可。重复导入同一个源会按 `sourceUrl` 覆盖更新。
 
-## 目录
+## 目录结构
 
-| 文件 | 领域 | 说明 |
-| --- | --- | --- |
-| `comic/nhentai.json` | 漫画 | nhentai 官方 REST API v2，无需登录；匿名访问有速率限制 |
-| `comic/h-comic.json` | 漫画 | H-Comic 中文成人漫画，解析 SvelteKit `__data.json` |
-| `comic/picacomic.json` | 漫画 | 哔咔漫画 App API（HMAC-SHA256 签名），**需要登录** |
+```text
+comic/
+  public.json      # 公开漫画源（5 条）
+  nhentai.json     # nhentai（R18）
+  h-comic.json     # H-Comic（R18）
+  picacomic.json   # 哔咔漫画（R18，需登录）
+music/
+  public.json      # 公开音乐源（4 条）
+video/
+  public.json      # 公开影视源（6 条）
+```
 
-以上均为 R18 内容，`sourceGroup` 统一带 `R18` 标记。
+## 源清单
 
-## 内容过滤
+### 漫画（`comic/`）
 
-所有源都会在请求和结果两层自动排除涉及未成年人的内容：
+| 文件 | 名称 | 分组 | 说明 |
+| --- | --- | --- | --- |
+| `comic/public.json` | MangaDex (EN) | `Manga,EN` | MangaDex v5 REST API（英文） |
+| `comic/public.json` | MangaDex (中文) | `Manga,中文` | MangaDex v5 REST API（简体/繁体中文） |
+| `comic/public.json` | WEBTOON (EN) | `Webtoon,EN` | LINE WEBTOON 英文站 |
+| `comic/public.json` | WEBTOON (繁體中文) | `Webtoon,中文` | LINE WEBTOON 繁體中文站 |
+| `comic/public.json` | XKCD | `Webcomic,EN` | XKCD 官方归档与 JSON API |
+| `comic/nhentai.json` | nhentai | `R18` | nhentai 官方 REST API v2，无需登录；匿名访问有速率限制 |
+| `comic/h-comic.json` | H-Comic | `R18` | H-Comic 中文成人漫画，解析 SvelteKit `__data.json` |
+| `comic/picacomic.json` | 哔咔漫画 | `R18` | 哔咔漫画 App API（HMAC-SHA256 签名），**需要登录** |
+
+### 音乐（`music/`）
+
+| 文件 | 名称 | 分组 | 说明 |
+| --- | --- | --- | --- |
+| `music/public.json` | GDStudio Music API (网易云) | `综合音乐` | GDStudio 公开聚合接口（netease 通道），支持搜索、最高 320k/FLAC、封面与 LRC 歌词 |
+| `music/public.json` | Audius Public API | `独立 / 电子` | Audius 公开 REST API，免密钥支持热门榜、搜索、封面与完整 MP3 流 |
+| `music/public.json` | Internet Archive Audio | `公版 / 古典` | Internet Archive 公开音频库，支持搜索、详情与完整 MP3 流 |
+| `music/public.json` | iTunes Search + LRCLIB | `国际曲库 / 歌词` | Apple iTunes 搜索（封面 + 30s M4A 试听）配合 LRCLIB 同步歌词 |
+
+### 影视（`video/`）
+
+| 文件 | 名称 | 分组 | 说明 |
+| --- | --- | --- | --- |
+| `video/public.json` | 爱坤资源 (ikunzy) | `影视 · AppleCMS` | AppleCMS v10 节点，支持搜索、分类浏览、HLS 播放 |
+| `video/public.json` | 魔都资源 (moduzy) | `影视 · AppleCMS` | AppleCMS v10 节点，支持搜索、分类浏览、HLS 播放 |
+| `video/public.json` | 索尼资源 (suoniapi) | `影视 · AppleCMS` | AppleCMS v10 节点，支持分类与列表浏览及 HLS 播放 |
+| `video/public.json` | 樱花资源 (apiyhzy) | `影视 · AppleCMS` | AppleCMS v10 节点，支持分类与列表浏览及 HLS 播放 |
+| `video/public.json` | PeerTube (Framatube) | `影视 · 开源公共` | PeerTube v1 REST API，支持分类、搜索、HLS/fMP4 与字幕流 |
+| `video/public.json` | Internet Archive Video | `影视 · 开源公共` | Internet Archive 公共领域影视，支持集合浏览、搜索与 Range MP4 直连 |
+
+## R18 源内容过滤
+
+所有 R18 漫画源均在请求与结果两层自动排除涉及未成年人的内容：
 
 - nhentai：搜索与发现请求附加 `-tag:lolicon -tag:shotacon -tag:toddlercon`，结果再按标签 ID 二次过滤。
 - H-Comic：按标签名过滤 `lolicon` / `shotacon` / `toddlercon`。
@@ -41,3 +80,4 @@ xmedia 的外部数据源仓库，与主程序源码分开独立管理，**不�
 
 - 2026-11-23：nhentai、H-Comic 在 xmedia 源引擎中完整跑通 发现 → 搜索 → 详情 → 目录 → 图片列表。
 - 2026-11-23：哔咔在 xmedia 源引擎中验证签名请求可达（错误账号返回 `invalid email or password`，即签名与时间校验通过）；登录后的完整流程需用真实账号验证。
+- 2026-11-23：迁移原 xmedia 内置公开漫画、音乐、影视源至 `comic/public.json`、`music/public.json`、`video/public.json`。
