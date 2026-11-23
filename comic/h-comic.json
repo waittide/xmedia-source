@@ -1,0 +1,51 @@
+[
+  {
+    "sourceName": "H-Comic",
+    "sourceUrl": "https://h-comic.com",
+    "sourceGroup": "R18,中文",
+    "sourceComment": "H-Comic（https://h-comic.com）中文成人漫画。解析 SvelteKit __data.json（devalue 格式）；已自动过滤 lolicon / shotacon / toddlercon 标签。",
+    "sourceType": 2,
+    "enabled": true,
+    "enabledExplore": true,
+    "enabledCookieJar": false,
+    "weight": 50,
+    "readingDirection": "rtl",
+    "concurrentRate": "2/1000",
+    "header": "{\"User-Agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36\",\"Accept\":\"application/json\",\"Referer\":\"https://h-comic.com/\"}",
+    "imageHeader": "{\"User-Agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36\",\"Referer\":\"https://h-comic.com/\",\"Accept\":\"image/avif,image/webp,image/apng,image/*,*/*;q=0.8\"}",
+    "jsLib": "var HC_IMG='https://h-comic.link/api';var HC_BLOCK=['lolicon','shotacon','toddlercon'];function hcUnflatten(arr){var cache={};function h(i){if(typeof i!=='number')return i;if(i<0)return null;if(Object.prototype.hasOwnProperty.call(cache,i))return cache[i];var v=arr[i];if(Array.isArray(v)){if(v.length>0&&typeof v[0]==='string'){cache[i]=v.length>1?h(v[1]):null;return cache[i];}var out=[];cache[i]=out;for(var k=0;k<v.length;k++)out.push(h(v[k]));return out;}if(v&&typeof v==='object'){var o={};cache[i]=o;for(var key in v){if(Object.prototype.hasOwnProperty.call(v,key))o[key]=h(v[key]);}return o;}cache[i]=v;return v;}return h(0);}function hcData(raw){var o=raw;if(typeof o==='string'){try{o=JSON.parse(o);}catch(e){return {};}}var nodes=(o&&o.nodes)||[];for(var i=nodes.length-1;i>=0;i--){var n=nodes[i];if(n&&n.type==='data'&&Array.isArray(n.data))return hcUnflatten(n.data)||{};}return {};}function hcIsSafe(c){if(!c)return false;var tags=c.tags||[];for(var i=0;i<tags.length;i++){var t=tags[i]||{};if(HC_BLOCK.indexOf(String(t.name||'').toLowerCase())>=0)return false;}return true;}function hcList(raw){var d=hcData(raw);var out=[];var list=d.comics||[];for(var i=0;i<list.length;i++){if(hcIsSafe(list[i]))out.push(list[i]);}return out;}function hcComic(raw){var d=hcData(raw);return d.comic||{};}function hcServer(c){var s=String((c&&c.comic_source)||'nh');if(s==='MMCG_SHORT')return HC_IMG+'/mms';if(s==='MMCG_LONG')return HC_IMG+'/mml';return HC_IMG+'/nh';}function hcCover(c){if(!c)return '';if(c.thumbnail)return String(c.thumbnail);return c.media_id?hcServer(c)+'/'+c.media_id:'';}function hcTitle(c){var t=(c&&c.title)||{};return t.pretty||t.english||t.display||t.japanese||String((c&&c.id)||'');}function hcTags(c,types,zh){var out=[];var tags=(c&&c.tags)||[];for(var i=0;i<tags.length;i++){var t=tags[i]||{};if(types.indexOf(t.type)<0)continue;var n=(zh&&t.name_zh)?t.name_zh:t.name;if(n&&out.indexOf(n)<0)out.push(n);}return out;}function hcDate(ts){var n=Number(ts||0);if(!n)return '';var d=new Date(n*1000);var p=function(x){return (x<10?'0':'')+x;};return d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate());}",
+    "searchUrl": "https://h-comic.com/__data.json?q={{java.encodeURI(key)}}&page={{page}}",
+    "exploreUrl": "最新更新::https://h-comic.com/__data.json?page={{page}}\n全彩::https://h-comic.com/__data.json?tag=full%20color&page={{page}}\n无修正::https://h-comic.com/__data.json?tag=uncensored&page={{page}}\n巨乳::https://h-comic.com/__data.json?tag=big%20breasts&page={{page}}\n人妻::https://h-comic.com/__data.json?tag=milf&page={{page}}\nNTR::https://h-comic.com/__data.json?tag=netorare&page={{page}}\n百合::https://h-comic.com/__data.json?tag=yuri&page={{page}}\n单行本::https://h-comic.com/__data.json?tag=tankoubon&page={{page}}\n同人志::https://h-comic.com/__data.json?tag=doujinshi&page={{page}}",
+    "ruleSearch": {
+      "checkKeyWord": "巨乳",
+      "bookList": "@js:hcList(result)",
+      "name": "@js:hcTitle(result)",
+      "author": "@js:hcTags(result,['artist','group'],false).join(', ')",
+      "bookUrl": "https://h-comic.com/comics/{{$.id}}/1/__data.json?id={{$.id}}",
+      "coverUrl": "@js:hcCover(result)",
+      "intro": "@js:(result.title&&result.title.japanese)||''",
+      "kind": "@js:hcTags(result,['tag'],true).slice(0,6).join(', ')",
+      "wordCount": "@js:(result.num_pages||0)+'P'",
+      "lastChapter": "@js:hcDate(result.upload_date)"
+    },
+    "ruleBookInfo": {
+      "init": "@js:JSON.stringify(hcComic(result))",
+      "name": "@js:hcTitle(result)",
+      "author": "@js:hcTags(result,['artist','group'],false).join(', ')",
+      "coverUrl": "@js:hcCover(result)",
+      "intro": "@js:(function(){var t=result.title||{};var parts=[];if(t.display&&t.display!==hcTitle(result))parts.push(t.display);if(t.english&&t.english!==hcTitle(result))parts.push(t.english);var p=hcTags(result,['parody'],true);var c=hcTags(result,['character'],true);var l=hcTags(result,['language'],false);if(p.length)parts.push('原作: '+p.join(', '));if(c.length)parts.push('角色: '+c.join(', '));if(l.length)parts.push('语言: '+l.join(', '));parts.push('页数: '+(result.num_pages||0));if(result.upload_date)parts.push('上传: '+hcDate(result.upload_date));return parts.join('\\n');})()",
+      "kind": "@js:hcTags(result,['tag'],true).slice(0,12).join(', ')",
+      "wordCount": "@js:(result.num_pages||0)+'P'",
+      "tocUrl": "@js:baseUrl"
+    },
+    "ruleToc": {
+      "chapterList": "@js:(function(){var c=hcComic(result);if(!c||!c.media_id||!hcIsSafe(c))return [];return [{id:c.id,n:c.num_pages||0,t:c.upload_date||0}];})()",
+      "chapterName": "@js:'全本 · '+result.n+'P'",
+      "chapterUrl": "https://h-comic.com/comics/{{$.id}}/1/__data.json?id={{$.id}}",
+      "updateTime": "@js:hcDate(result.t)"
+    },
+    "ruleContent": {
+      "content": "@js:(function(){var c=hcComic(result);if(!c||!c.media_id||!hcIsSafe(c))return '';var base=hcServer(c)+'/'+c.media_id+'/pages/';var n=Number(c.num_pages||0);var out=[];for(var i=1;i<=n;i++)out.push(base+i);return out.join('\\n');})()"
+    }
+  }
+]
