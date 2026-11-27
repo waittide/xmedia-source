@@ -13,11 +13,12 @@ xmedia 的外部数据源仓库：按漫画、音乐、视频三个领域分目�
 | `comic/h-comic.json` | H-Comic（R18） |
 | `comic/picacomic.json` | 哔咔漫画（R18，需登录） |
 
-### 音乐（`music/`，4 条）
+### 音乐（`music/`，5 条）
 
 | 文件 | 源 |
 | --- | --- |
 | `music/public.json` | GDStudio（网易云）、Audius、Internet Archive Audio、iTunes Search + LRCLIB |
+| `music/netease.json` | 网易云音乐（官方 eapi，扫码/短信登录；登录后按账号权限播放，无权限时不播放试听片段） |
 
 ### 影视（`video/`，6 条）
 
