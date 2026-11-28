@@ -7,7 +7,7 @@ import vm from "node:vm";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOMAINS = ["book", "comic", "music", "video"];
-const REPO_RAW_BASE = "https://raw.githubusercontent.com/waittide/xmedia-sources/main";
+const REPO_RAW_BASE = "https://raw.githubusercontent.com/waittide/xmedia-source/main";
 
 function evaluatePluginManifest(code, relPath) {
   const transformed = code

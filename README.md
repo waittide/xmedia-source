@@ -1,4 +1,4 @@
-# xmedia-sources
+# xmedia-source
 
 xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、漫画、音乐、影视四个领域分目录维护，每个 `.js` 文件对应一个独立的 ES2023 模块插件（`export default definePlugin({ ... })`）。支持通过仓库根目录 [`index.min.json`](./index.min.json) 在 xmedia「插件市场」中订阅、校验 SHA-256 并一键安装或更新，亦支持手动导入单个 `.js` 文件。
 
@@ -9,7 +9,7 @@ xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、
 在 XMedia 插件管理点击「插件市场」，默认已内置（或可手动添加）以下订阅索引 URL：
 
 ```text
-https://raw.githubusercontent.com/waittide/xmedia-sources/main/index.min.json
+https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json
 ```
 
 ## 插件清单
