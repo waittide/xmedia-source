@@ -1,16 +1,25 @@
 # xmedia-sources
 
-xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、漫画、音乐、影视四个领域分目录维护，每个 `.js` 文件对应一个独立的 ES2023 模块插件（`export default definePlugin({ ... })`），供 xmedia 手动导入使用；重复导入同一 `baseUrl` + `name` 会按源覆盖更新。
+xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、漫画、音乐、影视四个领域分目录维护，每个 `.js` 文件对应一个独立的 ES2023 模块插件（`export default definePlugin({ ... })`）。支持通过仓库根目录 [`index.min.json`](./index.min.json) 在 xmedia「插件市场」中订阅、校验 SHA-256 并一键安装或更新，亦支持手动导入单个 `.js` 文件。
 
 完整 SDK 类型声明见 [`types/plugin-sdk.d.ts`](./types/plugin-sdk.d.ts)，各插件通过顶部的 `/// <reference path="../types/plugin-sdk.d.ts" />` 获得完整类型提示。
 
+## 仓库订阅地址
+
+在 XMedia 插件管理点击「插件市场」，默认已内置（或可手动添加）以下订阅索引 URL：
+
+```text
+https://raw.githubusercontent.com/waittide/xmedia-sources/main/index.min.json
+```
+
 ## 插件清单
 
-### 书籍（`book/`，1 个）
+### 书籍（`book/`，2 个）
 
 | 文件 | 插件 | 说明 |
 | --- | --- | --- |
-| `book/guangyu.js` | 光遇聚合 | 晴天光遇聚合书源，支持线路切换、`x:/t:/m:/d:书名@来源` 快捷搜索及账号密码 / Cookie 契约化登录 |
+| `book/guangyu.js` | 光遇聚合 | 晴天光遇聚合书源，支持分组设置面板、线路自动切换、`x:/t:/m:/d:书名@来源` 快捷搜索及账号密码 / Cookie 契约化登录 |
+| `book/alicesw.js` | 爱丽丝书屋 | 爱丽丝书屋官方 REST API v1（R18），支持多栏组件化发现首页 (`getHome`)、分类与升降序筛选 (`filters`)、链接直达解析 (`resolveUrl`)、图形验证码账号密码登录及 Token 自动续期 |
 
 ### 漫画（`comic/`，8 个）
 
@@ -46,17 +55,22 @@ xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、
 | `video/peertube-framatube.js` | PeerTube (Framatube) | PeerTube v1 REST API，支持分类、搜索与视频播放 |
 | `video/internet-archive.js` | Internet Archive Video | Internet Archive 公共领域影视，支持集合浏览、搜索与 MP4 直连 |
 
-## 本地校验
+## 本地校验与索引构建
 
-可通过 `xmedia` 仓库中的 `xmedia-tool` 对任意插件做零网络静态校验或在线调试：
+新增或修改插件后，请重新生成 `index.min.json` 并通过 TypeScript 与 `xmedia-tool` 做静态校验：
 
 ```bash
-# 零网络校验所有插件元数据与导出契约
+# 1. 生成包含 SHA-256 摘要的仓库索引 index.min.json
+node scripts/build-index.mjs
+
+# 2. 零网络校验所有插件元数据与导出契约
 for f in book/*.js comic/*.js music/*.js video/*.js; do
   cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin check "$f"
 done
 
-# 调试单个插件搜索 / 榜单 / 认证
-cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin search music/netease.js "晴天"
-cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin auth music/netease.js qr-create --state /tmp/ncm-state.json
+# 3. 调试单个插件搜索 / 组件化首页 / 链接解析 / 认证
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin home book/alicesw.js
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin search book/alicesw.js "" --filters '{"category":"17","sort":{"value":"hot","ascending":false}}'
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin resolve-url book/alicesw.js "https://www.alicesw.com/book/53028"
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin auth book/alicesw.js password-captcha --state /tmp/alice-state.json
 ```
