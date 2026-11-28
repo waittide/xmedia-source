@@ -706,7 +706,7 @@ const CATEGORY_OPTIONS = [
 export default definePlugin({
   id: "alicesw",
   name: "爱丽丝书屋",
-  version: "2.1.0",
+  version: "2.1.1",
   domain: "book",
   baseUrl: BASE_URL,
   group: "R18,中文",
@@ -783,7 +783,7 @@ export default definePlugin({
       key: "tokenGroup",
       label: "高级 Token 备份（可选）",
       type: "group",
-      footer: "推荐优先使用上方「账号密码」或「Cookie」标签页登录；此处仅作备用手动注入。",
+      footer: "推荐优先使用上方「账号密码」登录；此处仅作备用手动注入。",
       items: [
         {
           key: "accessToken",
@@ -806,9 +806,7 @@ export default definePlugin({
   ],
   auth: {
     description:
-      "免费章节无需登录即可阅读。如需阅读已购或 VIP 章节，可直接使用「账号密码」输入邮箱与图形验证码登录，或在「Cookie」标签页粘贴浏览器 Token。",
-    cookieHint:
-      '粘贴 {"access_token":"...","refresh_token":"..."} 或 access_token=...; refresh_token=...',
+      "免费章节无需登录即可阅读。如需阅读已购或 VIP 章节，可使用「账号密码」输入邮箱与图形验证码登录。",
     refreshes: ["content", "home", "explore"],
     password: {
       getCaptcha(ctx) {
@@ -861,41 +859,6 @@ export default definePlugin({
         return {
           ok: true,
           message: "爱丽丝书屋登录成功",
-          profile,
-        };
-      },
-    },
-    cookie: {
-      hint:
-        '在浏览器控制台执行 JSON.stringify({ access_token: localStorage.access_token, refresh_token: localStorage.refresh_token }) 后粘贴结果',
-      login(ctx, { cookie }) {
-        const parsed = parseTokenInput(cookie);
-        if (!parsed.accessToken && !parsed.refreshToken) {
-          throw new Error("未识别到有效的 access_token 或 refresh_token");
-        }
-        saveTokens(ctx, parsed.accessToken, parsed.refreshToken);
-
-        if (parsed.refreshToken && (!parsed.accessToken || isJwtExpiringSoon(ctx, parsed.accessToken))) {
-          try {
-            refreshAccessToken(ctx, parsed.refreshToken);
-          } catch (e) {
-            clearStoredTokens(ctx);
-            throw e;
-          }
-        }
-
-        const profile = fetchUserProfile(ctx);
-        if (!profile.loggedIn) {
-          clearStoredTokens(ctx);
-          return {
-            ok: false,
-            message: profile.message || "Token 校验失败，请确认凭证未过期",
-            profile,
-          };
-        }
-        return {
-          ok: true,
-          message: "Token 验证成功",
           profile,
         };
       },
@@ -1182,7 +1145,7 @@ export default definePlugin({
 
     if (resp.status === 401) {
       throw new Error(
-        "本章需要登录后阅读，请在书源「登录」中粘贴爱丽丝书屋 Token（access_token / refresh_token）"
+        "本章需要登录后阅读，请先在书源「登录与配置」中登录爱丽丝书屋账号"
       );
     }
     if (!resp.ok || !body || !body.data) {
@@ -1196,7 +1159,7 @@ export default definePlugin({
       const loggedInHint = accessToken || refreshToken;
       if (!loggedInHint) {
         throw new Error(
-          "本章为付费或 VIP 章节，请先在书源「登录」中填入爱丽丝书屋 Token 后重试"
+          "本章为付费或 VIP 章节，请先在书源「登录与配置」中登录爱丽丝书屋账号后重试"
         );
       }
       if (chMeta.vip_readable) {
