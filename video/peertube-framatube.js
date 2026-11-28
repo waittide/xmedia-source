@@ -1,0 +1,98 @@
+/// <reference path="../types/plugin-sdk.d.ts" />
+
+const HOST = "https://framatube.org";
+
+function formatDuration(seconds) {
+  const s = Number(seconds || 0);
+  if (!s) return undefined;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? "0" : ""}${r}`;
+}
+
+function mapVideoItem(v) {
+  const uuid = String(v.uuid || "");
+  return {
+    vodId: uuid,
+    title: String(v.name || ""),
+    detailUrl: `${HOST}/api/v1/videos/${encodeURIComponent(uuid)}`,
+    coverUrl: v.thumbnailPath ? `${HOST}${v.thumbnailPath}` : undefined,
+    remarks: formatDuration(v.duration),
+    year: v.publishedAt ? String(v.publishedAt).slice(0, 4) : undefined,
+    typeName: v.category && v.category.label ? String(v.category.label) : undefined,
+  };
+}
+
+export default definePlugin({
+  id: "peertube-framatube",
+  name: "PeerTube (Framatube)",
+  version: "2.0.0",
+  domain: "video",
+  baseUrl: HOST,
+  group: "影视 · 开源公共",
+  description: "PeerTube v1 REST API，支持分类、搜索、HLS/fMP4 与字幕流",
+  checkKeyword: "blender",
+  rateLimit: "5/1000",
+  weight: 90,
+  headers: {
+    "User-Agent": "xmedia/0.1.0",
+    Accept: "application/json",
+  },
+  getCategories(ctx) {
+    const map = ctx.http.get(`${HOST}/api/v1/videos/categories`).json();
+    return Object.keys(map || {}).map((k) => ({ id: k, name: String(map[k]) }));
+  },
+  search(ctx, { keyword, page }) {
+    const start = (Math.max(1, Number(page || 1)) - 1) * 20;
+    const data = ctx.http
+      .get(`${HOST}/api/v1/search/videos`, {
+        query: { search: keyword, count: 20, start },
+      })
+      .json();
+    return ((data && data.data) || []).map(mapVideoItem);
+  },
+  browse(ctx, { categoryId, page }) {
+    const start = (Math.max(1, Number(page || 1)) - 1) * 20;
+    const query = { count: 20, start };
+    if (categoryId) query.categoryOneOf = categoryId;
+    const data = ctx.http.get(`${HOST}/api/v1/videos`, { query }).json();
+    const items = ((data && data.data) || []).map(mapVideoItem);
+    const total = data && data.total != null ? Number(data.total) : undefined;
+    return {
+      items,
+      total: Number.isFinite(total) ? total : undefined,
+      pageCount: Number.isFinite(total) ? Math.max(1, Math.ceil(total / 20)) : undefined,
+    };
+  },
+  getDetail(ctx, { vodId, detailUrl }) {
+    const url = detailUrl || `${HOST}/api/v1/videos/${encodeURIComponent(String(vodId || ""))}`;
+    const v = ctx.http.get(url).json();
+    const playlist =
+      (v.streamingPlaylists && v.streamingPlaylists[0] && v.streamingPlaylists[0].playlistUrl) ||
+      (v.files && v.files[0] && v.files[0].fileUrl) ||
+      (v.streamingPlaylists &&
+        v.streamingPlaylists[0] &&
+        v.streamingPlaylists[0].files &&
+        v.streamingPlaylists[0].files[0] &&
+        v.streamingPlaylists[0].files[0].fileUrl) ||
+      "";
+    const playGroups = playlist
+      ? [
+          {
+            name: "默认线路",
+            episodes: [{ name: String(v.name || "播放"), playUrl: String(playlist) }],
+          },
+        ]
+      : [];
+    return {
+      id: String(v.uuid || vodId || ""),
+      title: String(v.name || ""),
+      coverUrl: v.thumbnailPath ? `${HOST}${v.thumbnailPath}` : undefined,
+      intro: v.description ? String(v.description) : undefined,
+      director: v.account && v.account.displayName ? String(v.account.displayName) : undefined,
+      year: v.publishedAt ? String(v.publishedAt).slice(0, 4) : undefined,
+      remarks: v.category && v.category.label ? String(v.category.label) : undefined,
+      playGroups,
+    };
+  },
+});
