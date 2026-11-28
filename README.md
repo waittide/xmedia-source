@@ -1,27 +1,62 @@
 # xmedia-sources
 
-xmedia 的外部数据源仓库：按漫画、音乐、视频三个领域分目录，以 JSON 文件维护各类内容源，供 xmedia 手动导入。主程序不再内置默认源，启动时也不自动导入，全部按需导入；重复导入同一 `sourceUrl` 会按源覆盖更新。
+xmedia 的外部插件仓库（**Plugin v2 JavaScript 模块**）：按书籍、漫画、音乐、影视四个领域分目录维护，每个 `.js` 文件对应一个独立的 ES2023 模块插件（`export default definePlugin({ ... })`），供 xmedia 手动导入使用；重复导入同一 `baseUrl` + `name` 会按源覆盖更新。
 
-## 源清单
+完整 SDK 类型声明见 [`types/plugin-sdk.d.ts`](./types/plugin-sdk.d.ts)，各插件通过顶部的 `/// <reference path="../types/plugin-sdk.d.ts" />` 获得完整类型提示。
 
-### 漫画（`comic/`，8 条）
+## 插件清单
 
-| 文件 | 源 |
-| --- | --- |
-| `comic/public.json` | MangaDex (EN)、MangaDex (中文)、WEBTOON (EN)、WEBTOON (繁體中文)、XKCD |
-| `comic/nhentai.json` | nhentai（R18） |
-| `comic/h-comic.json` | H-Comic（R18） |
-| `comic/picacomic.json` | 哔咔漫画（R18，需登录） |
+### 书籍（`book/`，1 个）
 
-### 音乐（`music/`，5 条）
+| 文件 | 插件 | 说明 |
+| --- | --- | --- |
+| `book/guangyu.js` | 光遇聚合 | 晴天光遇聚合书源，支持线路切换、`x:/t:/m:/d:书名@来源` 快捷搜索及账号密码 / Cookie 契约化登录 |
 
-| 文件 | 源 |
-| --- | --- |
-| `music/public.json` | GDStudio（网易云）、Audius、Internet Archive Audio、iTunes Search + LRCLIB |
-| `music/netease.json` | 网易云音乐（官方 eapi，扫码/短信登录；登录后按账号权限播放，无权限时不播放试听片段） |
+### 漫画（`comic/`，8 个）
 
-### 影视（`video/`，6 条）
+| 文件 | 插件 | 说明 |
+| --- | --- | --- |
+| `comic/mangadex-en.js` | MangaDex (EN) | MangaDex v5 官方 REST API（英文），支持省流画质开关 |
+| `comic/mangadex-zh.js` | MangaDex (中文) | MangaDex v5 官方 REST API（简体/繁體中文），支持省流画质开关 |
+| `comic/webtoon-en.js` | WEBTOON (EN) | LINE WEBTOON 英文版 |
+| `comic/webtoon-zh-hant.js` | WEBTOON (繁體中文) | LINE WEBTOON 繁體中文版 |
+| `comic/xkcd.js` | XKCD | XKCD 官方归档与 JSON API |
+| `comic/nhentai.js` | nhentai | nhentai 官方 REST API v2（R18） |
+| `comic/h-comic.js` | H-Comic | H-Comic 中文成人漫画（R18） |
+| `comic/picacomic.js` | 哔咔漫画 (PicACG) | 哔咔官方 App API（R18，使用原生 `ctx.crypto.hmacSha256` 签名与账号密码契约化登录） |
 
-| 文件 | 源 |
-| --- | --- |
-| `video/public.json` | 爱坤、魔都、索尼、樱花（均为 AppleCMS 接口）、PeerTube (Framatube)、Internet Archive Video |
+### 音乐（`music/`，5 个）
+
+| 文件 | 插件 | 说明 |
+| --- | --- | --- |
+| `music/netease.js` | 网易云音乐 (官方 eapi) | 官方 eapi 接口（使用原生 `ctx.crypto` AES-ECB/MD5，支持扫码 / 短信 / Cookie 登录及音质偏好设置，不播放 30s 试听片段） |
+| `music/gdstudio.js` | GDStudio Music API (网易云) | GDStudio 公开聚合音乐接口，支持搜索、封面与双语 LRC 歌词 |
+| `music/audius.js` | Audius Public API | Audius 去中心化公开音乐 REST API |
+| `music/internet-archive.js` | Internet Archive Audio | Internet Archive 公开音频库 |
+| `music/itunes-lrclib.js` | iTunes Search + LRCLIB | Apple iTunes 官方搜索（30s M4A 试听）配合 LRCLIB 同步歌词 |
+
+### 影视（`video/`，6 个）
+
+| 文件 | 插件 | 说明 |
+| --- | --- | --- |
+| `video/ikunzy.js` | 爱坤资源 (ikunzy) | AppleCMS v10 节点，支持搜索、分类浏览与 HLS 播放 |
+| `video/moduzy.js` | 魔都资源 (moduzy) | AppleCMS v10 节点，支持搜索、分类浏览与 HLS 播放 |
+| `video/suoniapi.js` | 索尼资源 (suoniapi) | AppleCMS v10 节点，支持分类浏览与 HLS 播放（上游关闭关键词搜索） |
+| `video/apiyhzy.js` | 樱花资源 (apiyhzy) | AppleCMS v10 节点，支持分类浏览与 HLS 播放（上游对搜索返回 403） |
+| `video/peertube-framatube.js` | PeerTube (Framatube) | PeerTube v1 REST API，支持分类、搜索与视频播放 |
+| `video/internet-archive.js` | Internet Archive Video | Internet Archive 公共领域影视，支持集合浏览、搜索与 MP4 直连 |
+
+## 本地校验
+
+可通过 `xmedia` 仓库中的 `xmedia-tool` 对任意插件做零网络静态校验或在线调试：
+
+```bash
+# 零网络校验所有插件元数据与导出契约
+for f in book/*.js comic/*.js music/*.js video/*.js; do
+  cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin check "$f"
+done
+
+# 调试单个插件搜索 / 榜单 / 认证
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin search music/netease.js "晴天"
+cargo run --manifest-path /path/to/xmedia/Cargo.toml -p xmedia-tool -- plugin auth music/netease.js qr-create --state /tmp/ncm-state.json
+```
