@@ -1,0 +1,148 @@
+/// <reference path="../types/plugin-sdk.d.ts" />
+
+function thumbUrl(p) {
+  if (!p) return undefined;
+  return `https://t1.nhentai.net/${String(p).replace(/^\/+/, "")}`;
+}
+
+function imageUrl(p) {
+  return `https://i1.nhentai.net/${String(p).replace(/^\/+/, "")}`;
+}
+
+function tagNames(g, types) {
+  const out = [];
+  for (const t of (g && g.tags) || []) {
+    if (t && types.includes(t.type) && t.name && !out.includes(t.name)) {
+      out.push(t.name);
+    }
+  }
+  return out;
+}
+
+function artistFromTitle(t) {
+  const m = /^\s*[\[(]([^\]\)]+)[\])]/.exec(String(t || ""));
+  return m ? m[1] : "";
+}
+
+function formatDate(ts) {
+  const n = Number(ts || 0);
+  if (!n) return "";
+  const d = new Date(n * 1000);
+  const pad = (x) => (x < 10 ? "0" : "") + x;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+function mapSearchItem(g) {
+  const title = g.english_title || g.japanese_title || String(g.id);
+  return {
+    title,
+    comicUrl: `https://nhentai.net/api/v2/galleries/${g.id}`,
+    author: artistFromTitle(title),
+    coverUrl: thumbUrl(g.thumbnail),
+    intro: g.japanese_title || undefined,
+    wordCount: `${g.num_pages || 0}P`,
+    lastChapter: `#${g.id}`,
+  };
+}
+
+export default definePlugin({
+  id: "nhentai",
+  name: "nhentai",
+  version: "2.0.0",
+  domain: "comic",
+  baseUrl: "https://nhentai.net",
+  group: "R18,Doujinshi",
+  description:
+    "nhentai 官方 REST API v2（https://nhentai.net/api/v2/docs）。匿名访问有速率限制。",
+  checkKeyword: "full color",
+  rateLimit: "1/2500",
+  weight: 50,
+  headers: {
+    "User-Agent": "xmedia/0.1.0 (https://github.com/waittide/xmedia)",
+    Accept: "application/json",
+  },
+  mediaHeaders: {
+    "User-Agent": "xmedia/0.1.0 (https://github.com/waittide/xmedia)",
+    Referer: "https://nhentai.net/",
+    Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+  },
+  exploreCategories: [
+    { title: "最新上传", id: "date|" },
+    { title: "今日热门", id: "popular-today|" },
+    { title: "本周热门", id: "popular-week|" },
+    { title: "本月热门", id: "popular-month|" },
+    { title: "历史最热", id: "popular|" },
+    { title: "中文 · 最新", id: "date|language:chinese" },
+    { title: "中文 · 本周热门", id: "popular-week|language:chinese" },
+    { title: "英文 · 最新", id: "date|language:english" },
+    { title: "日文 · 最新", id: "date|language:japanese" },
+    { title: "全彩", id: 'popular-week|tag:"full color"' },
+  ],
+  search(ctx, { keyword, page }) {
+    const data = ctx.http
+      .get("https://nhentai.net/api/v2/search", {
+        query: { query: String(keyword || "").trim() || "*", sort: "date", page },
+      })
+      .json();
+    const list = (data && data.result) || [];
+    return list.map(mapSearchItem);
+  },
+  explore(ctx, { categoryId, page }) {
+    const raw = String(categoryId || "date|");
+    const idx = raw.indexOf("|");
+    const sort = idx >= 0 ? raw.slice(0, idx) : "date";
+    const filter = idx >= 0 ? raw.slice(idx + 1).trim() : "";
+    const query = filter || "*";
+    const data = ctx.http
+      .get("https://nhentai.net/api/v2/search", {
+        query: { query, sort, page },
+      })
+      .json();
+    const list = (data && data.result) || [];
+    return list.map(mapSearchItem);
+  },
+  getDetail(ctx, { comicUrl }) {
+    const g = ctx.http.get(comicUrl).json();
+    const t = g.title || {};
+    const title = t.english || t.pretty || t.japanese || String(g.id);
+    const introParts = [];
+    if (t.japanese) introParts.push(t.japanese);
+    const parodies = tagNames(g, ["parody"]);
+    const chars = tagNames(g, ["character"]);
+    const langs = tagNames(g, ["language"]);
+    const cats = tagNames(g, ["category"]);
+    if (parodies.length) introParts.push(`原作: ${parodies.join(", ")}`);
+    if (chars.length) introParts.push(`角色: ${chars.join(", ")}`);
+    if (langs.length) introParts.push(`语言: ${langs.join(", ")}`);
+    if (cats.length) introParts.push(`分类: ${cats.join(", ")}`);
+    introParts.push(`页数: ${g.num_pages || 0}`);
+    introParts.push(`ID: ${g.id}`);
+
+    const coverPath = (g.cover && g.cover.path) || (g.thumbnail && g.thumbnail.path);
+    return {
+      title,
+      comicUrl,
+      tocUrl: comicUrl,
+      author: tagNames(g, ["artist", "group"]).join(", "),
+      coverUrl: thumbUrl(coverPath),
+      intro: introParts.join("\n"),
+      kind: tagNames(g, ["tag"]).slice(0, 12).join(", "),
+      wordCount: `${g.num_pages || 0}P`,
+      readingDirection: "rtl",
+    };
+  },
+  getChapters(ctx, { tocUrl }) {
+    const g = ctx.http.get(tocUrl).json();
+    return [
+      {
+        title: `全本 · ${g.num_pages || 0}P`,
+        url: `https://nhentai.net/api/v2/galleries/${g.id}`,
+        updateTime: formatDate(g.upload_date),
+      },
+    ];
+  },
+  getPages(ctx, { chapterUrl }) {
+    const g = ctx.http.get(chapterUrl).json();
+    return (g.pages || []).map((p) => imageUrl(p.path));
+  },
+});
