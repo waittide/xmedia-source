@@ -1,6 +1,6 @@
 /// <reference path="../types/plugin-sdk.d.ts" />
 
-const LOCAL_VERSION = "26.10.9";
+const LOCAL_VERSION = "26.10.10";
 const HOSTS = [
   "https://v1.qingtian618.com",
   "https://cdn.qingtian618.com",
@@ -174,76 +174,100 @@ export default definePlugin({
   weight: 1,
   settings: [
     {
-      key: "host",
-      label: "服务线路",
-      type: "select",
-      default: HOSTS[0],
-      options: HOSTS.map((h) => ({ label: h.replace("https://", ""), value: h })),
-    },
-    {
-      key: "autoSwitch",
-      label: "失败自动切换线路",
-      type: "switch",
-      default: true,
-    },
-    {
-      key: "tab",
-      label: "默认搜索模式",
-      type: "select",
-      default: "小说",
-      options: [
-        { label: "小说", value: "小说" },
-        { label: "听书", value: "听书" },
-        { label: "漫画", value: "漫画" },
-        { label: "短剧", value: "短剧" },
+      key: "networkGroup",
+      label: "线路与网络设置",
+      type: "group",
+      footer: "默认开启失败自动切换，在主节点波动时自动轮询备用 CDN 节点。",
+      items: [
+        {
+          key: "host",
+          label: "首选服务线路",
+          type: "select",
+          default: HOSTS[0],
+          options: HOSTS.map((h) => ({ label: h.replace("https://", ""), value: h })),
+        },
+        {
+          key: "autoSwitch",
+          label: "失败自动切换线路",
+          type: "switch",
+          default: true,
+        },
+        {
+          key: "networkMode",
+          label: "网络访问模式",
+          type: "select",
+          default: "服务器",
+          options: [
+            { label: "服务器", value: "服务器" },
+            { label: "本地", value: "本地" },
+          ],
+        },
       ],
     },
     {
-      key: "sourceFilter",
-      label: "默认搜索来源",
-      type: "text",
-      default: "全部",
-      description: "支持填写具体平台名（如 番茄、七猫）或 全部；亦可在搜索词中用 书名@来源 临时指定",
-    },
-    {
-      key: "forceSearch",
-      label: "强制搜索已禁用来源",
-      type: "switch",
-      default: false,
-    },
-    {
-      key: "networkMode",
-      label: "网络访问模式",
-      type: "select",
-      default: "服务器",
-      options: [
-        { label: "服务器", value: "服务器" },
-        { label: "本地", value: "本地" },
+      key: "searchGroup",
+      label: "聚合检索偏好",
+      type: "group",
+      footer: "亦可在搜索框中使用 x:/t:/m:/d:书名@来源 临时覆盖默认模式与平台。",
+      items: [
+        {
+          key: "tab",
+          label: "默认搜索模式",
+          type: "select",
+          default: "小说",
+          options: [
+            { label: "小说", value: "小说" },
+            { label: "听书", value: "听书" },
+            { label: "漫画", value: "漫画" },
+            { label: "短剧", value: "短剧" },
+          ],
+        },
+        {
+          key: "sourceFilter",
+          label: "默认搜索来源",
+          type: "text",
+          default: "全部",
+          description: "支持填写具体平台名（如 番茄、七猫）或 全部",
+        },
+        {
+          key: "forceSearch",
+          label: "强制搜索已禁用来源",
+          type: "switch",
+          default: false,
+        },
       ],
     },
     {
-      key: "showSourceInToc",
-      label: "目录末章显示来源",
-      type: "switch",
-      default: true,
-    },
-    {
-      key: "showImages",
-      label: "正文显示图片",
-      type: "switch",
-      default: true,
-    },
-    {
-      key: "customTone",
-      label: "自定义参数 / 听书音色 ID",
-      type: "text",
-      default: "",
-      placeholder: "默认 4",
+      key: "readerGroup",
+      label: "阅读与听书展示",
+      type: "group",
+      items: [
+        {
+          key: "showSourceInToc",
+          label: "目录末章显示来源",
+          type: "switch",
+          default: true,
+        },
+        {
+          key: "showImages",
+          label: "正文显示图片",
+          type: "switch",
+          default: true,
+        },
+        {
+          key: "customTone",
+          label: "自定义参数 / 听书音色 ID",
+          type: "text",
+          default: "",
+          placeholder: "默认 4",
+        },
+      ],
     },
   ],
   auth: {
     description: "使用光遇聚合邮箱账号与密码登录，或导入 qttoken Cookie",
     cookieHint: "qttoken=...",
+    refreshes: ["content", "search"],
     password: {
       login(ctx, { username, password }) {
         const email = String(username || "").trim();
