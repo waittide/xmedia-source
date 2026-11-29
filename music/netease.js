@@ -327,12 +327,12 @@ function fetchProfile(ctx) {
 export default definePlugin({
   id: "netease-eapi",
   name: "网易云音乐",
-  version: "2.2.0",
+  version: "2.2.1",
   domain: "music",
   baseUrl: NE_HOST,
   group: "官方",
   description:
-    "网易云音乐客户端 eapi 接口：支持扫码/短信/Cookie 登录，提供全部/个人（每日推荐、我喜欢的音乐、个人歌单、最近播放）/榜单浏览及歌曲歌单搜索",
+    "网易云音乐客户端 eapi 接口：支持扫码/短信/Cookie 登录，首页展示每日推荐、我的歌单、推荐歌单、官方排行榜与新歌速递，支持歌曲与歌单搜索",
   checkKeyword: "晴天",
   rateLimit: "2/1000",
   weight: 120,
@@ -345,10 +345,7 @@ export default definePlugin({
     Referer: "https://music.163.com/",
   },
   qualities: ["standard", "higher", "exhigh", "lossless", "hires"],
-  exploreCategories: [
-    { title: "个人", id: "personal" },
-    { title: "榜单", id: "toplist" },
-  ],
+  exploreCategories: [],
   filters: [
     {
       key: "searchType",
@@ -496,8 +493,8 @@ export default definePlugin({
             id: "daily",
             title: "每日推荐",
             style: "list",
-            moreCategoryId: "personal",
-            items: dailyTracks.slice(0, 12),
+            moreCategoryId: "playlist:daily",
+            items: dailyTracks.slice(0, 3),
           });
         }
       } catch {
@@ -506,13 +503,12 @@ export default definePlugin({
       try {
         const profile = fetchProfile(ctx);
         if (profile.loggedIn && profile.userId) {
-          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 16, 0);
+          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 24, 0);
           if (myPlaylists.length > 0) {
             sections.push({
               id: "user_playlists",
               title: "我的歌单",
               style: "scroller",
-              moreCategoryId: "personal",
               items: myPlaylists,
             });
           }
@@ -565,13 +561,14 @@ export default definePlugin({
     }
 
     try {
-      const newSongs = fetchNewSongs(ctx, 15);
+      const newSongs = fetchNewSongs(ctx, 10);
       if (newSongs.length > 0) {
         sections.push({
           id: "newsong",
           title: "新歌速递",
           style: "list",
-          items: newSongs,
+          moreCategoryId: "playlist:newsong",
+          items: newSongs.slice(0, 3),
         });
       }
     } catch {
@@ -694,6 +691,9 @@ export default definePlugin({
         throw new Error("请先登录网易云音乐账号以查看每日推荐");
       }
       return fetchDailyRecommendTracks(ctx).slice(start, start + size);
+    }
+    if (id === "newsong") {
+      return fetchNewSongs(ctx, Math.min(100, pg * size)).slice(start, start + size);
     }
     if (id === "recent") {
       if (!hasSession(ctx)) {
