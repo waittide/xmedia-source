@@ -161,17 +161,131 @@ function fetchUserProfile(ctx) {
   }
 }
 
+function mapBookItem(item, fallbackTab) {
+  const itemTab = item.tab || fallbackTab || "小说";
+  const cleanName = String(item.book_name || "").replace(/（别名：.*?）/g, "").trim();
+  const kind = [item.status, item.score, item.tags || item.category, item.last_chapter_update_time]
+    .filter((x) => x != null && String(x).trim() !== "" && String(x).trim() !== "0")
+    .join(", ");
+  const lastChapter = [item.source, item.last_chapter_title].filter(Boolean).join(" ");
+  return {
+    name: cleanName,
+    author: item.author ? String(item.author) : "",
+    bookUrl: encodePayload({
+      book_id: item.book_id,
+      sources: item.source,
+      tab: itemTab,
+      url: item.toc_url || "",
+    }),
+    coverUrl: item.thumb_url ? String(item.thumb_url) : undefined,
+    intro: item.abstract ? String(item.abstract) : undefined,
+    kind: kind || undefined,
+    lastChapter: lastChapter || undefined,
+    wordCount: item.word_number ? String(item.word_number) : undefined,
+  };
+}
+
+function toRelativeDiscoverPath(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s || s.startsWith("{{")) return "";
+  const rel = /^https?:\/\//i.test(s)
+    ? s.replace(/^https?:\/\/[^/]+/i, "")
+    : s.startsWith("/")
+      ? s
+      : `/${s}`;
+  return encodeURI(rel).replace(/%7B%7Bpage%7D%7D/gi, "{{page}}");
+}
+
+function fetchDiscoverStyle(ctx) {
+  const source = String(ctx.settings.discoverSource || "番茄").trim() || "番茄";
+  const channel = String(ctx.settings.discoverChannel || "男频").trim() || "男频";
+  const tab = String(ctx.settings.tab || "小说").trim() || "小说";
+  const path =
+    `/discovestyle?source=${encodeURIComponent(source)}` +
+    `&source_type=${encodeURIComponent(channel)}` +
+    `&tab=${encodeURIComponent(tab)}`;
+  const res = qtRequest(ctx, path, "GET");
+  const list = Array.isArray(res && res.data) ? res.data : [];
+  const seen = new Set();
+  const entries = [];
+  for (const entry of list) {
+    const title = String((entry && entry.title) || "").trim();
+    const rel = toRelativeDiscoverPath(entry && entry.url);
+    if (!title || !rel || seen.has(title)) continue;
+    seen.add(title);
+    entries.push({ title, path: rel });
+  }
+  return { source, channel, tab, entries };
+}
+
+function fetchDiscoverBooks(ctx, pathTemplate, page, fallbackTab) {
+  const pg = Math.max(1, Number(page || 1));
+  const resolvedPath = String(pathTemplate || "").replace(/\{\{page\}\}/g, String(pg));
+  if (!resolvedPath) return [];
+  const res = qtRequest(ctx, resolvedPath, "GET");
+  const list = Array.isArray(res && res.data) ? res.data : [];
+  return list.filter((x) => x && x.book_name).map((item) => mapBookItem(item, fallbackTab));
+}
+
+function resolveBuiltinDiscoverPath(ctx, categoryId) {
+  const channel = String(ctx.settings.discoverChannel || "男频").trim();
+  const isFemale = channel === "女频";
+  const gender = isFemale ? "0" : "1";
+  const subTab = isFemale ? "4" : "5";
+
+  if (categoryId === "rank:200") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=200&gender=${gender}&is_ranking=1&new=1&specific_sub_tab_type=${subTab}&page={{page}}`;
+  }
+  if (categoryId === "rank:102") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=102&gender=${gender}&is_ranking=1&new=1&specific_sub_tab_type=${subTab}&page={{page}}`;
+  }
+  if (categoryId === "rank:109") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=109&gender=${gender}&is_ranking=1&new=1&specific_sub_tab_type=${subTab}&page={{page}}`;
+  }
+  if (categoryId === "rank:111") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=111&gender=${gender}&is_ranking=1&new=1&specific_sub_tab_type=${subTab}&page={{page}}`;
+  }
+  if (categoryId === "rank:101") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=101&gender=${gender}&is_ranking=1&new=1&page={{page}}`;
+  }
+  if (categoryId === "female:200") {
+    return `/get_discover?source=${encodeURIComponent("番茄")}&tab=${encodeURIComponent("小说")}&bdtype=200&gender=0&is_ranking=1&new=1&specific_sub_tab_type=4&page={{page}}`;
+  }
+  if (categoryId === "qimao:203") {
+    return `/discovedata?category=category&gender=2&category_id=203&need_filters=1&need_category=1&page={{page}}&source=${encodeURIComponent("七猫")}&tab=${encodeURIComponent("小说")}`;
+  }
+  return "";
+}
+
+function matchMoreCategoryId(title, path) {
+  if (title === "巅峰榜") return "rank:200";
+  if (title === "黑马榜") return "rank:102";
+  if (title === "追更榜") return "rank:109";
+  if (title === "阅读榜") return "rank:111";
+  if (title === "推荐榜") return "rank:101";
+  return path;
+}
+
 export default definePlugin({
   id: "guangyu-aggregator",
   name: "光遇聚合",
-  version: LOCAL_VERSION,
+  version: "26.10.11",
   domain: "book",
   baseUrl: HOSTS[0],
   group: "聚合书源",
   description:
-    "晴天光遇聚合书源（支持小说/听书/漫画/短剧聚合搜索，支持 x:/t:/m:/d:书名@来源 快捷搜索、线路自动切换与账号登录）",
+    "晴天光遇聚合书源（支持发现首页榜单/分类浏览、小说/听书/漫画/短剧聚合搜索、x:/t:/m:/d:书名@来源 快捷搜索、线路自动切换与账号登录）",
   checkKeyword: "我的@番茄",
   weight: 1,
+  exploreCategories: [
+    { title: "巅峰榜", id: "rank:200" },
+    { title: "黑马榜", id: "rank:102" },
+    { title: "追更榜", id: "rank:109" },
+    { title: "阅读榜", id: "rank:111" },
+    { title: "推荐榜", id: "rank:101" },
+    { title: "女频巅峰", id: "female:200" },
+    { title: "七猫热门", id: "qimao:203" },
+  ],
   settings: [
     {
       key: "networkGroup",
@@ -235,6 +349,30 @@ export default definePlugin({
           type: "switch",
           default: false,
         },
+        {
+          key: "discoverSource",
+          label: "发现首页平台",
+          type: "select",
+          default: "番茄",
+          options: [
+            { label: "番茄", value: "番茄" },
+            { label: "七猫", value: "七猫" },
+            { label: "QQ阅读", value: "QQ阅读" },
+            { label: "书旗", value: "书旗" },
+            { label: "塔读", value: "塔读" },
+            { label: "豆瓣阅读", value: "豆瓣阅读" },
+          ],
+        },
+        {
+          key: "discoverChannel",
+          label: "发现首页频道",
+          type: "select",
+          default: "男频",
+          options: [
+            { label: "男频", value: "男频" },
+            { label: "女频", value: "女频" },
+          ],
+        },
       ],
     },
     {
@@ -267,7 +405,7 @@ export default definePlugin({
   auth: {
     description: "使用光遇聚合邮箱账号与密码登录，或导入 qttoken Cookie",
     cookieHint: "qttoken=...",
-    refreshes: ["content", "search"],
+    refreshes: ["home", "explore", "content", "search"],
     password: {
       login(ctx, { username, password }) {
         const email = String(username || "").trim();
@@ -313,6 +451,59 @@ export default definePlugin({
       return { ok: true };
     },
   },
+  getHome(ctx) {
+    const source = String(ctx.settings.discoverSource || "番茄").trim() || "番茄";
+    const tab = String(ctx.settings.tab || "小说").trim() || "小说";
+    const targets =
+      source === "番茄" && tab === "小说"
+        ? [
+            { title: "巅峰榜", moreCategoryId: "rank:200", path: resolveBuiltinDiscoverPath(ctx, "rank:200") },
+            { title: "黑马榜", moreCategoryId: "rank:102", path: resolveBuiltinDiscoverPath(ctx, "rank:102") },
+            { title: "追更榜", moreCategoryId: "rank:109", path: resolveBuiltinDiscoverPath(ctx, "rank:109") },
+          ]
+        : fetchDiscoverStyle(ctx)
+            .entries.slice(0, 3)
+            .map((e) => ({
+              title: e.title,
+              moreCategoryId: matchMoreCategoryId(e.title, e.path),
+              path: e.path,
+            }));
+
+    const sections = [];
+    for (let i = 0; i < targets.length; i += 1) {
+      const entry = targets[i];
+      try {
+        const items = fetchDiscoverBooks(ctx, entry.path, 1, tab);
+        if (items.length > 0) {
+          sections.push({
+            id: `gy_${i}`,
+            title: entry.title,
+            style: "scroller",
+            moreCategoryId: entry.moreCategoryId,
+            items: items.slice(0, 15),
+          });
+        }
+      } catch {
+        // Ignore single-section failure so remaining home sections still render.
+      }
+    }
+    return sections;
+  },
+  explore(ctx, { categoryId, page }) {
+    const rawId = String(categoryId || "rank:200").trim() || "rank:200";
+    const tab = String(ctx.settings.tab || "小说").trim() || "小说";
+    const builtinPath = resolveBuiltinDiscoverPath(ctx, rawId);
+    if (builtinPath) {
+      return fetchDiscoverBooks(ctx, builtinPath, page, tab);
+    }
+    if (rawId.startsWith("/get_discover") || rawId.startsWith("/discovedata")) {
+      return fetchDiscoverBooks(ctx, rawId, page, tab);
+    }
+    const { entries } = fetchDiscoverStyle(ctx);
+    const matched = entries.find((e) => e.title === rawId || e.path === rawId) || entries[0];
+    if (!matched) return [];
+    return fetchDiscoverBooks(ctx, matched.path, page, tab);
+  },
   search(ctx, { keyword, page }) {
     const { kw, tab, source } = parseSearchShortcut(
       keyword,
@@ -329,29 +520,7 @@ export default definePlugin({
       `&disabled_sources=${disabledSources}`;
     const res = qtRequest(ctx, path, "GET");
     const list = (res && res.data) || [];
-    return list.map((item) => {
-      const itemTab = item.tab || tab;
-      const cleanName = String(item.book_name || "").replace(/（别名：.*?）/g, "").trim();
-      const kind = [item.status, item.score, item.tags, item.last_chapter_update_time]
-        .filter((x) => x != null && String(x).trim() !== "")
-        .join(", ");
-      const lastChapter = [item.source, item.last_chapter_title].filter(Boolean).join(" ");
-      return {
-        name: cleanName,
-        author: item.author ? String(item.author) : "",
-        bookUrl: encodePayload({
-          book_id: item.book_id,
-          sources: item.source,
-          tab: itemTab,
-          url: item.toc_url || "",
-        }),
-        coverUrl: item.thumb_url ? String(item.thumb_url) : undefined,
-        intro: item.abstract ? String(item.abstract) : undefined,
-        kind: kind || undefined,
-        lastChapter: lastChapter || undefined,
-        wordCount: item.word_number ? String(item.word_number) : undefined,
-      };
-    });
+    return list.map((item) => mapBookItem(item, tab));
   },
   getBookInfo(ctx, { bookUrl }) {
     const p = decodePayload(bookUrl);
