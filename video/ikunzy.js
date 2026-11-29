@@ -132,7 +132,7 @@ function parsePlayGroups(vodPlayFrom, vodPlayUrl) {
 
 export default definePlugin({
   id: "ikunzy",
-  name: "爱坤资源 (ikunzy)",
+  name: "爱坤资源",
   version: "2.0.0",
   domain: "video",
   baseUrl: API_URL,

@@ -140,13 +140,18 @@ function encodeTypeFor(level) {
   return "mp3";
 }
 
-function normalizeTrack(song) {
-  const artists = song.ar || song.artists || [];
-  const album = song.al || song.album || null;
-  let coverUrl = album && album.picUrl ? String(album.picUrl) : null;
+function normalizeCoverUrl(raw) {
+  let coverUrl = raw ? String(raw).trim() : null;
   if (coverUrl && coverUrl.startsWith("http://")) {
     coverUrl = "https://" + coverUrl.slice(7);
   }
+  return coverUrl || null;
+}
+
+function normalizeTrack(song) {
+  const artists = song.ar || song.artists || [];
+  const album = song.al || song.album || null;
+  const coverUrl = normalizeCoverUrl((album && album.picUrl) || song.picUrl);
   const id = String(song.id);
   return {
     id,
@@ -158,6 +163,79 @@ function normalizeTrack(song) {
     urlId: id,
     lyricId: id,
   };
+}
+
+function normalizePlaylist(pl) {
+  const id = String(pl.id || "").trim();
+  if (!id) return null;
+  const creator = (pl.creator && (pl.creator.nickname || pl.creator.name)) || pl.updateFrequency || "";
+  const trackCount = Number(pl.trackCount || pl.track_count || 0) || undefined;
+  const playCount = Number(pl.playCount || pl.playcount || pl.play_count || 0) || undefined;
+  return {
+    itemType: "playlist",
+    id: `playlist:${id}`,
+    title: String(pl.name || pl.title || ""),
+    artist: String(creator || ""),
+    album: pl.updateFrequency ? String(pl.updateFrequency) : undefined,
+    coverUrl: normalizeCoverUrl(pl.coverImgUrl || pl.picUrl || pl.coverUrl),
+    trackCount,
+    playCount,
+    description: pl.description ? String(pl.description).trim() : undefined,
+  };
+}
+
+function fetchDailyRecommendTracks(ctx) {
+  const json = neApi(ctx, "/api/v3/discovery/recommend/songs", {});
+  const songs =
+    (json.data && json.data.dailySongs) ||
+    json.recommend ||
+    [];
+  return songs.filter((s) => s && s.id).map(normalizeTrack);
+}
+
+function fetchNewSongs(ctx, limit) {
+  const json = neApi(ctx, "/api/personalized/newsong", {
+    type: "recommend",
+    limit: limit || 20,
+    areaId: 0,
+  });
+  const list = json.result || [];
+  return list
+    .map((entry) => {
+      const s = entry && entry.song ? entry.song : entry;
+      if (!s || !s.id) return null;
+      const track = normalizeTrack(s);
+      if (!track.coverUrl && entry && entry.picUrl) {
+        track.coverUrl = normalizeCoverUrl(entry.picUrl);
+      }
+      return track;
+    })
+    .filter(Boolean);
+}
+
+function fetchRecommendedPlaylists(ctx, limit) {
+  const json = neApi(ctx, "/api/personalized/playlist", {
+    limit: limit || 18,
+    total: true,
+    n: 1000,
+  });
+  return ((json.result || [])).map(normalizePlaylist).filter(Boolean);
+}
+
+function fetchToplists(ctx) {
+  const json = neApi(ctx, "/api/toplist", {});
+  return ((json.list || [])).map(normalizePlaylist).filter(Boolean);
+}
+
+function fetchUserPlaylists(ctx, userId, limit) {
+  if (!userId) return [];
+  const json = neApi(ctx, "/api/user/playlist", {
+    uid: userId,
+    limit: limit || 20,
+    offset: 0,
+    includeVideo: false,
+  });
+  return ((json.playlist || [])).map(normalizePlaylist).filter(Boolean);
 }
 
 function fetchProfile(ctx) {
@@ -185,13 +263,13 @@ function fetchProfile(ctx) {
 
 export default definePlugin({
   id: "netease-eapi",
-  name: "网易云音乐 (官方 eapi)",
-  version: "2.0.0",
+  name: "网易云音乐",
+  version: "2.1.0",
   domain: "music",
   baseUrl: NE_HOST,
   group: "官方",
   description:
-    "网易云音乐客户端 eapi 接口：扫码/短信/Cookie 登录，按账号权限播放，不返回试听片段；无权限时给出提示而不是播放 30 秒试听",
+    "网易云音乐客户端 eapi 接口：支持扫码/短信/Cookie 登录、首页每日推荐/个人歌单/推荐歌单/全量排行榜、歌曲与歌单搜索，按账号权限播放完整音频",
   checkKeyword: "晴天",
   rateLimit: "2/1000",
   weight: 120,
@@ -205,10 +283,26 @@ export default definePlugin({
   },
   qualities: ["standard", "higher", "exhigh", "lossless", "hires"],
   exploreCategories: [
+    { title: "每日推荐", id: "daily" },
+    { title: "推荐歌单", id: "recommended_playlists" },
+    { title: "全部榜单", id: "toplist" },
     { title: "热歌榜", id: "3778678" },
     { title: "新歌榜", id: "3779629" },
     { title: "飙升榜", id: "19723756" },
     { title: "原创榜", id: "2884035" },
+    { title: "新歌速递", id: "newsong" },
+  ],
+  filters: [
+    {
+      key: "searchType",
+      label: "搜索类型",
+      type: "select",
+      default: "song",
+      options: [
+        { label: "单曲", value: "song" },
+        { label: "歌单", value: "playlist" },
+      ],
+    },
   ],
   settings: [
     {
@@ -228,6 +322,7 @@ export default definePlugin({
   auth: {
     description: "支持网易云音乐 App 扫码、手机号验证码或导入 MUSIC_U Cookie 登录",
     cookieHint: "MUSIC_U=...; __csrf=...",
+    refreshes: ["home", "explore", "stream"],
     qrCode: {
       create(ctx) {
         const json = neApiRaw(ctx, "/api/login/qrcode/unikey", { type: 3 }, true);
@@ -334,11 +429,105 @@ export default definePlugin({
       return { ok: true };
     },
   },
-  search(ctx, { keyword, page, limit }) {
+  getHome(ctx) {
+    const sections = [];
+    if (hasSession(ctx)) {
+      try {
+        const dailyTracks = fetchDailyRecommendTracks(ctx);
+        if (dailyTracks.length > 0) {
+          sections.push({
+            id: "daily",
+            title: "每日推荐",
+            style: "list",
+            moreCategoryId: "daily",
+            items: dailyTracks.slice(0, 12),
+          });
+        }
+      } catch {
+        // Ignore daily recommendation failures when session lacks access.
+      }
+      try {
+        const profile = fetchProfile(ctx);
+        if (profile.loggedIn && profile.userId) {
+          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 16);
+          if (myPlaylists.length > 0) {
+            sections.push({
+              id: "user_playlists",
+              title: "我的歌单",
+              style: "scroller",
+              items: myPlaylists,
+            });
+          }
+        }
+      } catch {
+        // Ignore user playlist failures.
+      }
+    }
+
+    try {
+      const recPlaylists = fetchRecommendedPlaylists(ctx, 16);
+      if (recPlaylists.length > 0) {
+        sections.push({
+          id: "recommended_playlists",
+          title: "推荐歌单",
+          style: "scroller",
+          moreCategoryId: "recommended_playlists",
+          items: recPlaylists,
+        });
+      }
+    } catch {
+      // Ignore recommended playlist failures.
+    }
+
+    try {
+      const toplists = fetchToplists(ctx);
+      if (toplists.length > 0) {
+        sections.push({
+          id: "toplist",
+          title: "官方排行榜",
+          style: "scroller",
+          moreCategoryId: "toplist",
+          items: toplists.slice(0, 20),
+        });
+      }
+    } catch {
+      // Ignore toplist failures.
+    }
+
+    try {
+      const newSongs = fetchNewSongs(ctx, 12);
+      if (newSongs.length > 0) {
+        sections.push({
+          id: "newsong",
+          title: "新歌速递",
+          style: "list",
+          moreCategoryId: "newsong",
+          items: newSongs,
+        });
+      }
+    } catch {
+      // Ignore new song failures.
+    }
+
+    return sections;
+  },
+  search(ctx, { keyword, page, limit, filters }) {
     const kw = String(keyword == null ? "" : keyword).trim();
     if (!kw) return [];
     const size = Number(limit) > 0 ? Number(limit) : 20;
     const pg = Number(page) > 0 ? Number(page) : 1;
+    const searchType = filters && filters.searchType ? String(filters.searchType) : "song";
+    if (searchType === "playlist") {
+      const json = neApi(ctx, "/api/cloudsearch/pc", {
+        s: kw,
+        type: 1000,
+        limit: size,
+        offset: (pg - 1) * size,
+        total: true,
+      });
+      const playlists = (json.result && json.result.playlists) || [];
+      return playlists.map(normalizePlaylist).filter(Boolean);
+    }
     const json = neApi(ctx, "/api/cloudsearch/pc", {
       s: kw,
       type: 1,
@@ -350,17 +539,47 @@ export default definePlugin({
     return songs.filter((s) => s && s.id).map(normalizeTrack);
   },
   explore(ctx, { categoryId, page, limit }) {
-    const id = String(categoryId || "3778678").trim();
-    if (!/^[0-9]+$/.test(id)) return [];
+    const rawId = String(categoryId || "3778678").trim();
     const pg = Number(page) > 0 ? Number(page) : 1;
     const size = Number(limit) > 0 ? Number(limit) : 50;
+    const start = (pg - 1) * size;
+
+    if (rawId === "daily") {
+      if (!hasSession(ctx)) {
+        return fetchNewSongs(ctx, size).slice(start, start + size);
+      }
+      return fetchDailyRecommendTracks(ctx).slice(start, start + size);
+    }
+    if (rawId === "newsong") {
+      return fetchNewSongs(ctx, Math.min(100, pg * size)).slice(start, start + size);
+    }
+    if (rawId === "recommended_playlists") {
+      return fetchRecommendedPlaylists(ctx, Math.min(60, pg * size)).slice(start, start + size);
+    }
+    if (rawId === "toplist") {
+      return fetchToplists(ctx).slice(start, start + size);
+    }
+
+    const id = rawId.startsWith("playlist:") ? rawId.slice("playlist:".length).trim() : rawId;
+    if (!/^[0-9]+$/.test(id)) return [];
     const json = neApi(ctx, "/api/v6/playlist/detail", { id, n: 1000 });
     const tracks = (json.playlist && json.playlist.tracks) || [];
-    const start = (pg - 1) * size;
     return tracks
       .slice(start, start + size)
       .filter((s) => s && s.id)
       .map(normalizeTrack);
+  },
+  resolveUrl(ctx, { url }) {
+    const raw = String(url || "").trim();
+    const songMatch = raw.match(/music\.163\.com\/(?:#\/)?song\?(?:[^#]*&)?id=(\d+)/i);
+    if (songMatch) {
+      return { kind: "track", id: songMatch[1] };
+    }
+    const plMatch = raw.match(/music\.163\.com\/(?:#\/)?playlist\?(?:[^#]*&)?id=(\d+)/i);
+    if (plMatch) {
+      return { kind: "category", id: `playlist:${plMatch[1]}` };
+    }
+    return null;
   },
   getStream(ctx, { id, urlId, quality }) {
     const songId = String(urlId || id || "").trim();

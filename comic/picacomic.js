@@ -174,7 +174,7 @@ function buildExploreCategories() {
 
 export default definePlugin({
   id: "picacomic",
-  name: "哔咔漫画 (PicACG)",
+  name: "哔咔漫画",
   version: "2.0.0",
   domain: "comic",
   baseUrl: "https://picaapi.picacomic.com",

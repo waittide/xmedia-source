@@ -132,7 +132,7 @@ function parsePlayGroups(vodPlayFrom, vodPlayUrl) {
 
 export default definePlugin({
   id: "apiyhzy",
-  name: "樱花资源 (apiyhzy)",
+  name: "樱花资源",
   version: "2.0.0",
   domain: "video",
   baseUrl: API_URL,

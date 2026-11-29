@@ -17,7 +17,7 @@ function mapTrack(item) {
 
 export default definePlugin({
   id: "gdstudio-netease",
-  name: "GDStudio Music API (网易云)",
+  name: "GDStudio Music API",
   version: "2.0.0",
   domain: "music",
   baseUrl: "https://music-api.gdstudio.xyz",

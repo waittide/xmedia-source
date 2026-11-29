@@ -28,7 +28,7 @@ function parseSearchOrExplore(ctx, url) {
 
 export default definePlugin({
   id: "webtoon-zh-hant",
-  name: "WEBTOON (繁體中文)",
+  name: "WEBTOON",
   version: "2.0.0",
   domain: "comic",
   baseUrl: "https://www.webtoons.com/zh-hant",

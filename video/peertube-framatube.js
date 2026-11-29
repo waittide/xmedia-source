@@ -25,7 +25,7 @@ function mapVideoItem(v) {
 
 export default definePlugin({
   id: "peertube-framatube",
-  name: "PeerTube (Framatube)",
+  name: "PeerTube",
   version: "2.0.0",
   domain: "video",
   baseUrl: HOST,

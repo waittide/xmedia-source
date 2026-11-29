@@ -132,7 +132,7 @@ function parsePlayGroups(vodPlayFrom, vodPlayUrl) {
 
 export default definePlugin({
   id: "moduzy",
-  name: "魔都资源 (moduzy)",
+  name: "魔都资源",
   version: "2.0.0",
   domain: "video",
   baseUrl: API_URL,

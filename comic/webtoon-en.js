@@ -28,7 +28,7 @@ function parseSearchOrExplore(ctx, url) {
 
 export default definePlugin({
   id: "webtoon-en",
-  name: "WEBTOON (EN)",
+  name: "WEBTOON",
   version: "2.0.0",
   domain: "comic",
   baseUrl: "https://www.webtoons.com/en",

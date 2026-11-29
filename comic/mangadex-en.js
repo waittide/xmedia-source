@@ -64,7 +64,7 @@ function mapMangaItem(m) {
 
 export default definePlugin({
   id: "mangadex-en",
-  name: "MangaDex (EN)",
+  name: "MangaDex",
   version: "2.0.0",
   domain: "comic",
   baseUrl: "https://api.mangadex.org#en",

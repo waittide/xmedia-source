@@ -132,7 +132,7 @@ function parsePlayGroups(vodPlayFrom, vodPlayUrl) {
 
 export default definePlugin({
   id: "suoniapi",
-  name: "索尼资源 (suoniapi)",
+  name: "索尼资源",
   version: "2.0.0",
   domain: "video",
   baseUrl: API_URL,
