@@ -41,6 +41,16 @@ const PICA_CATS = [
   "碧藍幻想",
 ];
 
+function getChannel(ctx) {
+  const ch = String((ctx.settings && ctx.settings.get("channel")) || "2").trim();
+  return ch === "1" || ch === "2" || ch === "3" ? ch : "2";
+}
+
+function getImageQuality(ctx) {
+  const q = String((ctx.settings && ctx.settings.get("imageQuality")) || "original").trim();
+  return q === "low" || q === "medium" || q === "high" || q === "original" ? q : "original";
+}
+
 function buildHeaders(ctx, path, method, token) {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = ctx.crypto.randomBytes(16, "hex");
@@ -49,7 +59,7 @@ function buildHeaders(ctx, path, method, token) {
   const headers = {
     "api-key": PICA_KEY,
     accept: "application/vnd.picacomic.com.v1+json",
-    "app-channel": "2",
+    "app-channel": getChannel(ctx),
     time: ts,
     nonce,
     signature: sig,
@@ -59,7 +69,7 @@ function buildHeaders(ctx, path, method, token) {
     "app-build-version": "44",
     "Content-Type": "application/json; charset=UTF-8",
     "User-Agent": "okhttp/3.8.1",
-    "image-quality": "original",
+    "image-quality": getImageQuality(ctx),
   };
   if (token) headers.authorization = token;
   return headers;
@@ -175,12 +185,12 @@ function buildExploreCategories() {
 export default definePlugin({
   id: "picacomic",
   name: "哔咔漫画",
-  version: "2.0.0",
+  version: "2.0.1",
   domain: "comic",
   baseUrl: "https://picaapi.picacomic.com",
   group: "R18,中文",
   description:
-    "哔咔漫画官方 App API（HMAC-SHA256 签名）。需在「设置 → 来源」中通过账号密码登录；令牌失效时自动续签。",
+    "哔咔漫画官方 App API（HMAC-SHA256 签名）。需在「设置 → 来源」中通过账号密码登录，支持在插件设置中切换分流通道与画质。",
   checkKeyword: "全彩",
   rateLimit: "2/1000",
   weight: 50,
@@ -191,9 +201,35 @@ export default definePlugin({
     "User-Agent": "okhttp/3.8.1",
     Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
   },
+  settings: [
+    {
+      key: "channel",
+      label: "分流通道",
+      type: "select",
+      default: "2",
+      options: [
+        { value: "1", label: "分流 1" },
+        { value: "2", label: "分流 2（推荐）" },
+        { value: "3", label: "分流 3" },
+      ],
+    },
+    {
+      key: "imageQuality",
+      label: "图片画质",
+      type: "select",
+      default: "original",
+      options: [
+        { value: "original", label: "原图" },
+        { value: "high", label: "高清" },
+        { value: "medium", label: "中等" },
+        { value: "low", label: "低清" },
+      ],
+    },
+  ],
   exploreCategories: buildExploreCategories(),
   auth: {
     description: "使用哔咔漫画账号（邮箱/用户名）与密码登录",
+    refreshes: ["explore", "search"],
     password: {
       login(ctx, { username, password }) {
         const email = String(username || "").trim();

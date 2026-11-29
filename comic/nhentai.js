@@ -32,6 +32,24 @@ function formatDate(ts) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
+function fetchNhentaiJson(ctx, url, opts) {
+  const resp = ctx.http.get(url, opts);
+  if (resp.status === 429) {
+    throw new Error("nhentai 触发匿名访问速率限制（HTTP 429），请稍后重试");
+  }
+  if (resp.status === 403 || resp.status === 503) {
+    throw new Error(`nhentai 访问受限（HTTP ${resp.status}），可能被 Cloudflare 拦截或需要代理`);
+  }
+  if (resp.status >= 400) {
+    throw new Error(`nhentai 请求失败（HTTP ${resp.status}）`);
+  }
+  try {
+    return resp.json() || {};
+  } catch {
+    throw new Error("nhentai 返回了非 JSON 响应（可能受网络/代理或 Cloudflare 验证影响）");
+  }
+}
+
 function mapSearchItem(g) {
   const title = g.english_title || g.japanese_title || String(g.id);
   return {
@@ -48,7 +66,7 @@ function mapSearchItem(g) {
 export default definePlugin({
   id: "nhentai",
   name: "nhentai",
-  version: "2.0.0",
+  version: "2.0.1",
   domain: "comic",
   baseUrl: "https://nhentai.net",
   group: "R18,Doujinshi",
@@ -79,11 +97,9 @@ export default definePlugin({
     { title: "全彩", id: 'popular-week|tag:"full color"' },
   ],
   search(ctx, { keyword, page }) {
-    const data = ctx.http
-      .get("https://nhentai.net/api/v2/search", {
-        query: { query: String(keyword || "").trim() || "*", sort: "date", page },
-      })
-      .json();
+    const data = fetchNhentaiJson(ctx, "https://nhentai.net/api/v2/search", {
+      query: { query: String(keyword || "").trim() || "*", sort: "date", page },
+    });
     const list = (data && data.result) || [];
     return list.map(mapSearchItem);
   },
@@ -93,16 +109,14 @@ export default definePlugin({
     const sort = idx >= 0 ? raw.slice(0, idx) : "date";
     const filter = idx >= 0 ? raw.slice(idx + 1).trim() : "";
     const query = filter || "*";
-    const data = ctx.http
-      .get("https://nhentai.net/api/v2/search", {
-        query: { query, sort, page },
-      })
-      .json();
+    const data = fetchNhentaiJson(ctx, "https://nhentai.net/api/v2/search", {
+      query: { query, sort, page },
+    });
     const list = (data && data.result) || [];
     return list.map(mapSearchItem);
   },
   getDetail(ctx, { comicUrl }) {
-    const g = ctx.http.get(comicUrl).json();
+    const g = fetchNhentaiJson(ctx, comicUrl);
     const t = g.title || {};
     const title = t.english || t.pretty || t.japanese || String(g.id);
     const introParts = [];
@@ -132,7 +146,7 @@ export default definePlugin({
     };
   },
   getChapters(ctx, { tocUrl }) {
-    const g = ctx.http.get(tocUrl).json();
+    const g = fetchNhentaiJson(ctx, tocUrl);
     return [
       {
         title: `全本 · ${g.num_pages || 0}P`,
@@ -142,7 +156,7 @@ export default definePlugin({
     ];
   },
   getPages(ctx, { chapterUrl }) {
-    const g = ctx.http.get(chapterUrl).json();
+    const g = fetchNhentaiJson(ctx, chapterUrl);
     return (g.pages || []).map((p) => imageUrl(p.path));
   },
 });

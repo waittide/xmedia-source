@@ -78,6 +78,20 @@ function formatDate(ts) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
+function fetchSvelteData(ctx, url, opts) {
+  const resp = ctx.http.get(url, opts);
+  if (resp.status >= 400) {
+    throw new Error(`H-Comic 请求失败（HTTP ${resp.status}），请检查网络或代理设置`);
+  }
+  let raw;
+  try {
+    raw = resp.json();
+  } catch {
+    throw new Error("H-Comic 返回了非 JSON 内容（可能受网络拦截或站点维护影响）");
+  }
+  return parseSvelteData(raw);
+}
+
 function mapComicItem(c) {
   return {
     title: comicTitle(c),
@@ -94,7 +108,7 @@ function mapComicItem(c) {
 export default definePlugin({
   id: "h-comic",
   name: "H-Comic",
-  version: "2.0.0",
+  version: "2.0.1",
   domain: "comic",
   baseUrl: "https://h-comic.com",
   group: "R18,中文",
@@ -116,7 +130,7 @@ export default definePlugin({
     Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
   },
   exploreCategories: [
-    { title: "最新更新", id: "" },
+    { title: "最新更新", id: "latest" },
     { title: "全彩", id: "full color" },
     { title: "无修正", id: "uncensored" },
     { title: "巨乳", id: "big breasts" },
@@ -127,24 +141,20 @@ export default definePlugin({
     { title: "同人志", id: "doujinshi" },
   ],
   search(ctx, { keyword, page }) {
-    const raw = ctx.http
-      .get("https://h-comic.com/__data.json", {
-        query: { q: keyword, page },
-      })
-      .json();
-    const d = parseSvelteData(raw);
+    const d = fetchSvelteData(ctx, "https://h-comic.com/__data.json", {
+      query: { q: keyword, page },
+    });
     return (d.comics || []).map(mapComicItem);
   },
   explore(ctx, { categoryId, page }) {
     const query = { page };
-    if (categoryId) query.tag = categoryId;
-    const raw = ctx.http.get("https://h-comic.com/__data.json", { query }).json();
-    const d = parseSvelteData(raw);
+    const cat = String(categoryId || "").trim();
+    if (cat && cat !== "latest") query.tag = cat;
+    const d = fetchSvelteData(ctx, "https://h-comic.com/__data.json", { query });
     return (d.comics || []).map(mapComicItem);
   },
   getDetail(ctx, { comicUrl }) {
-    const raw = ctx.http.get(comicUrl).json();
-    const c = parseSvelteData(raw).comic || {};
+    const c = fetchSvelteData(ctx, comicUrl).comic || {};
     const title = comicTitle(c);
     const t = c.title || {};
     const parts = [];
@@ -172,8 +182,7 @@ export default definePlugin({
     };
   },
   getChapters(ctx, { tocUrl }) {
-    const raw = ctx.http.get(tocUrl).json();
-    const c = parseSvelteData(raw).comic || {};
+    const c = fetchSvelteData(ctx, tocUrl).comic || {};
     if (!c || !c.media_id) return [];
     return [
       {
@@ -184,8 +193,7 @@ export default definePlugin({
     ];
   },
   getPages(ctx, { chapterUrl }) {
-    const raw = ctx.http.get(chapterUrl).json();
-    const c = parseSvelteData(raw).comic || {};
+    const c = fetchSvelteData(ctx, chapterUrl).comic || {};
     if (!c || !c.media_id) return [];
     const base = `${mediaServer(c)}/${c.media_id}/pages/`;
     const n = Number(c.num_pages || 0);
