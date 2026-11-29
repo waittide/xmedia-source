@@ -222,20 +222,83 @@ function fetchRecommendedPlaylists(ctx, limit) {
   return ((json.result || [])).map(normalizePlaylist).filter(Boolean);
 }
 
+function fetchPersonalRecommendedPlaylists(ctx, limit) {
+  if (!hasSession(ctx)) return [];
+  const json = neApi(ctx, "/api/v1/discovery/recommend/resource", {});
+  const list = Array.isArray(json.recommend) ? json.recommend : [];
+  return list
+    .slice(0, limit || 18)
+    .map(normalizePlaylist)
+    .filter(Boolean);
+}
+
+function fetchRecentSongs(ctx, limit) {
+  if (!hasSession(ctx)) return [];
+  const json = neApi(ctx, "/api/record/recent/song", { limit: limit || 50 });
+  const list = (json.data && Array.isArray(json.data.list) && json.data.list) || [];
+  return list
+    .map((entry) => {
+      const song = entry && entry.data ? entry.data : entry;
+      if (!song || !song.id) return null;
+      return normalizeTrack(song);
+    })
+    .filter(Boolean);
+}
+
 function fetchToplists(ctx) {
   const json = neApi(ctx, "/api/toplist", {});
   return ((json.list || [])).map(normalizePlaylist).filter(Boolean);
 }
 
-function fetchUserPlaylists(ctx, userId, limit) {
+function fetchUserPlaylists(ctx, userId, limit, offset) {
   if (!userId) return [];
   const json = neApi(ctx, "/api/user/playlist", {
     uid: userId,
-    limit: limit || 20,
-    offset: 0,
+    limit: limit || 50,
+    offset: offset || 0,
     includeVideo: false,
   });
-  return ((json.playlist || [])).map(normalizePlaylist).filter(Boolean);
+  return (json.playlist || [])
+    .map((pl) => {
+      const item = normalizePlaylist(pl);
+      if (!item) return null;
+      if (Number(pl.specialType) === 5) {
+        if (!item.title) item.title = "我喜欢的音乐";
+        item.artist = "我喜欢的音乐";
+      } else if (pl.subscribed) {
+        item.artist = item.artist ? `收藏 · ${item.artist}` : "收藏歌单";
+      } else {
+        item.artist = "自建歌单";
+      }
+      return item;
+    })
+    .filter(Boolean);
+}
+
+function fetchPlaylistTracks(ctx, id, start, size) {
+  const json = neApi(ctx, "/api/v6/playlist/detail", { id, n: 1000, s: 0 });
+  const playlist = json.playlist || {};
+  const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+  const trackIds = Array.isArray(playlist.trackIds) ? playlist.trackIds : [];
+
+  if (tracks.length >= trackIds.length || start + size <= tracks.length) {
+    return tracks
+      .slice(start, start + size)
+      .filter((s) => s && s.id)
+      .map(normalizeTrack);
+  }
+
+  const sliceIds = trackIds
+    .slice(start, start + size)
+    .map((entry) => Number((entry && entry.id) || entry))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (sliceIds.length === 0) return [];
+
+  const detail = neApi(ctx, "/api/v3/song/detail", {
+    c: JSON.stringify(sliceIds.map((sid) => ({ id: sid }))),
+  });
+  const songs = Array.isArray(detail.songs) ? detail.songs : [];
+  return songs.filter((s) => s && s.id).map(normalizeTrack);
 }
 
 function fetchProfile(ctx) {
@@ -264,12 +327,12 @@ function fetchProfile(ctx) {
 export default definePlugin({
   id: "netease-eapi",
   name: "网易云音乐",
-  version: "2.1.0",
+  version: "2.2.0",
   domain: "music",
   baseUrl: NE_HOST,
   group: "官方",
   description:
-    "网易云音乐客户端 eapi 接口：支持扫码/短信/Cookie 登录、首页每日推荐/个人歌单/推荐歌单/全量排行榜、歌曲与歌单搜索，按账号权限播放完整音频",
+    "网易云音乐客户端 eapi 接口：支持扫码/短信/Cookie 登录，提供全部/个人（每日推荐、我喜欢的音乐、个人歌单、最近播放）/榜单浏览及歌曲歌单搜索",
   checkKeyword: "晴天",
   rateLimit: "2/1000",
   weight: 120,
@@ -283,14 +346,8 @@ export default definePlugin({
   },
   qualities: ["standard", "higher", "exhigh", "lossless", "hires"],
   exploreCategories: [
-    { title: "每日推荐", id: "daily" },
-    { title: "推荐歌单", id: "recommended_playlists" },
-    { title: "全部榜单", id: "toplist" },
-    { title: "热歌榜", id: "3778678" },
-    { title: "新歌榜", id: "3779629" },
-    { title: "飙升榜", id: "19723756" },
-    { title: "原创榜", id: "2884035" },
-    { title: "新歌速递", id: "newsong" },
+    { title: "个人", id: "personal" },
+    { title: "榜单", id: "toplist" },
   ],
   filters: [
     {
@@ -439,7 +496,7 @@ export default definePlugin({
             id: "daily",
             title: "每日推荐",
             style: "list",
-            moreCategoryId: "daily",
+            moreCategoryId: "personal",
             items: dailyTracks.slice(0, 12),
           });
         }
@@ -449,12 +506,13 @@ export default definePlugin({
       try {
         const profile = fetchProfile(ctx);
         if (profile.loggedIn && profile.userId) {
-          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 16);
+          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 16, 0);
           if (myPlaylists.length > 0) {
             sections.push({
               id: "user_playlists",
               title: "我的歌单",
               style: "scroller",
+              moreCategoryId: "personal",
               items: myPlaylists,
             });
           }
@@ -465,14 +523,26 @@ export default definePlugin({
     }
 
     try {
-      const recPlaylists = fetchRecommendedPlaylists(ctx, 16);
-      if (recPlaylists.length > 0) {
+      const seen = new Set();
+      const merged = [];
+      for (const pl of fetchPersonalRecommendedPlaylists(ctx, 12)) {
+        if (!seen.has(pl.id)) {
+          seen.add(pl.id);
+          merged.push(pl);
+        }
+      }
+      for (const pl of fetchRecommendedPlaylists(ctx, 20)) {
+        if (!seen.has(pl.id)) {
+          seen.add(pl.id);
+          merged.push(pl);
+        }
+      }
+      if (merged.length > 0) {
         sections.push({
           id: "recommended_playlists",
           title: "推荐歌单",
           style: "scroller",
-          moreCategoryId: "recommended_playlists",
-          items: recPlaylists,
+          items: merged.slice(0, 24),
         });
       }
     } catch {
@@ -495,13 +565,12 @@ export default definePlugin({
     }
 
     try {
-      const newSongs = fetchNewSongs(ctx, 12);
+      const newSongs = fetchNewSongs(ctx, 15);
       if (newSongs.length > 0) {
         sections.push({
           id: "newsong",
           title: "新歌速递",
           style: "list",
-          moreCategoryId: "newsong",
           items: newSongs,
         });
       }
@@ -539,35 +608,101 @@ export default definePlugin({
     return songs.filter((s) => s && s.id).map(normalizeTrack);
   },
   explore(ctx, { categoryId, page, limit }) {
-    const rawId = String(categoryId || "3778678").trim();
+    const rawId = String(categoryId || "toplist").trim();
     const pg = Number(page) > 0 ? Number(page) : 1;
     const size = Number(limit) > 0 ? Number(limit) : 50;
     const start = (pg - 1) * size;
 
-    if (rawId === "daily") {
+    if (rawId === "personal") {
       if (!hasSession(ctx)) {
-        return fetchNewSongs(ctx, size).slice(start, start + size);
+        throw new Error("请先登录网易云音乐账号以查看每日推荐和个人歌单");
       }
-      return fetchDailyRecommendTracks(ctx).slice(start, start + size);
+      const profile = fetchProfile(ctx);
+      if (!profile.loggedIn || !profile.userId) {
+        throw new Error(profile.message || "网易云登录已失效，请重新登录");
+      }
+
+      if (pg > 1) {
+        return fetchUserPlaylists(ctx, profile.userId, 50, (pg - 1) * 50);
+      }
+
+      const items = [];
+      let dailyTracks = [];
+      try {
+        dailyTracks = fetchDailyRecommendTracks(ctx);
+      } catch {
+        dailyTracks = [];
+      }
+
+      if (dailyTracks.length > 0) {
+        items.push({
+          itemType: "playlist",
+          id: "playlist:daily",
+          title: "每日推荐",
+          artist: "每日个性化推荐",
+          coverUrl: dailyTracks[0].coverUrl || null,
+          trackCount: dailyTracks.length,
+          description: "根据你的听歌口味每日更新",
+        });
+      }
+
+      let myPlaylists = [];
+      try {
+        myPlaylists = fetchUserPlaylists(ctx, profile.userId, 50, 0);
+      } catch {
+        myPlaylists = [];
+      }
+      if (myPlaylists.length > 0) {
+        // First item is "我喜欢的音乐" (specialType === 5); keep it right after 每日推荐.
+        items.push(myPlaylists[0]);
+      }
+
+      try {
+        const recent = fetchRecentSongs(ctx, 50);
+        if (recent.length > 0) {
+          items.push({
+            itemType: "playlist",
+            id: "playlist:recent",
+            title: "最近播放",
+            artist: "网易云最近听过",
+            coverUrl: recent[0].coverUrl || null,
+            trackCount: recent.length,
+          });
+        }
+      } catch {
+        // Ignore recent-play failures when unsupported by account/region.
+      }
+
+      for (let i = 1; i < myPlaylists.length; i += 1) {
+        items.push(myPlaylists[i]);
+      }
+
+      for (const tr of dailyTracks) {
+        items.push(tr);
+      }
+
+      return items;
     }
-    if (rawId === "newsong") {
-      return fetchNewSongs(ctx, Math.min(100, pg * size)).slice(start, start + size);
-    }
-    if (rawId === "recommended_playlists") {
-      return fetchRecommendedPlaylists(ctx, Math.min(60, pg * size)).slice(start, start + size);
-    }
+
     if (rawId === "toplist") {
       return fetchToplists(ctx).slice(start, start + size);
     }
 
     const id = rawId.startsWith("playlist:") ? rawId.slice("playlist:".length).trim() : rawId;
+    if (id === "daily") {
+      if (!hasSession(ctx)) {
+        throw new Error("请先登录网易云音乐账号以查看每日推荐");
+      }
+      return fetchDailyRecommendTracks(ctx).slice(start, start + size);
+    }
+    if (id === "recent") {
+      if (!hasSession(ctx)) {
+        throw new Error("请先登录网易云音乐账号以查看最近播放");
+      }
+      return fetchRecentSongs(ctx, Math.min(100, pg * size)).slice(start, start + size);
+    }
     if (!/^[0-9]+$/.test(id)) return [];
-    const json = neApi(ctx, "/api/v6/playlist/detail", { id, n: 1000 });
-    const tracks = (json.playlist && json.playlist.tracks) || [];
-    return tracks
-      .slice(start, start + size)
-      .filter((s) => s && s.id)
-      .map(normalizeTrack);
+    return fetchPlaylistTracks(ctx, id, start, size);
   },
   resolveUrl(ctx, { url }) {
     const raw = String(url || "").trim();
