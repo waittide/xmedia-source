@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json
 
 ## 插件清单
 
-### 书籍（`book/`，4 个）
+### 书籍（`book/`，9 个）
 
 | 文件 | 插件 | 说明 |
 | --- | --- | --- |
@@ -22,6 +22,11 @@ https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json
 | `book/alicesw.js` | 爱丽丝书屋 | 爱丽丝书屋官方 REST API v1（R18），支持多栏组件化发现首页 (`getHome`)、分类与升降序筛选 (`filters`)、链接直达解析 (`resolveUrl`)、图形验证码账号密码登录及 Token 自动续期 |
 | `book/novelia.js` | 轻小说机翻机器人 | 轻小说机翻机器人（AutoNovel / `n.novelia.cc`）官方 REST API，支持多平台网络小说检索与筛选、成为小说家排行榜、多引擎译文（Sakura/GPT/有道/百度）与中日双语对照、账号密码登录（Token 自动续期）及云端阅读历史与收藏 |
 | `book/esjzone.js` | ESJ Zone | ESJ Zone 轻小说站（`esjzone.cc` / `one` / `me`），支持分类与 8 维排序筛选、关键词与标签搜索、多栏发现首页、账号密码（JinJing 令牌）与 Cookie 登录、个人收藏书架、多级分卷/折叠目录解析及正文清洗 |
+| `book/pixiv-novel.js` | Pixiv 小说 | Pixiv 小说官方 Ajax REST API，支持单篇与系列连载自动展开目录、每日排行/热门系列发现首页、多语言/原创/R18 筛选、Pixiv 专属注音与插图排版及 `PHPSESSID` Cookie 登录 |
+| `book/syosetu.js` | 成为小说家吧 (Syosetu) | 小説家になろう官方 JSON API + 原站直连，支持日/周/月/综合排行榜、全流派与完结状态筛选、自动翻页目录与日文原文阅读（支持注音 Ruby 与作者前后记开关） |
+| `book/kakuyomu.js` | Kakuyomu | KADOKAWA 旗下 Kakuyomu 原站直连，支持多维排行榜、全流派检索与筛选、多级分卷目录解析与原文阅读 |
+| `book/wikisource-zh.js` | 中文维基文库 | 中文维基文库官方 MediaWiki API，收录四大名著、章回小说、近现代公版文学与古籍，支持分回目录解析与官方繁简转换 |
+| `book/standard-ebooks.js` | Standard Ebooks | 精校英文公版名著库，提供高清封面、主题分类、阅读难度/字数/人气排序筛选与语义化 XHTML 分章在线阅读 |
 
 ### 漫画（`comic/`，8 个）
 
