@@ -706,7 +706,7 @@ const CATEGORY_OPTIONS = [
 export default definePlugin({
   id: "alicesw",
   name: "爱丽丝书屋",
-  version: "2.1.1",
+  version: "2.1.2",
   domain: "book",
   baseUrl: BASE_URL,
   group: "R18,中文",
@@ -783,6 +783,7 @@ export default definePlugin({
       key: "tokenGroup",
       label: "高级 Token 备份（可选）",
       type: "group",
+      hideWhenLoggedIn: true,
       footer: "推荐优先使用上方「账号密码」登录；此处仅作备用手动注入。",
       items: [
         {
