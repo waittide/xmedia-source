@@ -269,7 +269,7 @@ function matchMoreCategoryId(title, path) {
 export default definePlugin({
   id: "guangyu-aggregator",
   name: "光遇聚合",
-  version: "26.10.11",
+  version: "26.10.12",
   domain: "book",
   baseUrl: HOSTS[0],
   group: "聚合书源",
@@ -616,16 +616,21 @@ export default definePlugin({
       version: LOCAL_VERSION,
       god: false,
     });
-    let content = String((resp && resp.content) || "");
+    let rawHtml = String((resp && (resp.content || (resp.data && resp.data.content))) || "");
+    if (!rawHtml.trim()) {
+      const errMsg =
+        (resp && (resp.msg || resp.message || resp.error)) ||
+        "未获取到章节正文，请检查书源登录状态或切换线路后重试";
+      throw new Error(String(errMsg));
+    }
     if (ctx.settings.showImages === false) {
-      content = content.replace(/<img\b[^>]*>/gi, "");
+      rawHtml = rawHtml.replace(/<img\b[^>]*>/gi, "");
     }
     const rawTitle = (chapter && chapter.title) || p.title || "";
     const cleanTitle = p.sources ? rawTitle.replace(`${p.sources}:`, "") : rawTitle;
     return {
       title: cleanTitle,
-      content,
-      rawHtml: content,
+      rawHtml,
     };
   },
 });
