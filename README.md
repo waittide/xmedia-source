@@ -14,12 +14,14 @@ https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json
 
 ## 插件清单
 
-### 书籍（`book/`，2 个）
+### 书籍（`book/`，4 个）
 
 | 文件 | 插件 | 说明 |
 | --- | --- | --- |
 | `book/guangyu.js` | 光遇聚合 | 晴天光遇聚合书源，支持分组设置面板、线路自动切换、`x:/t:/m:/d:书名@来源` 快捷搜索及账号密码 / Cookie 契约化登录 |
 | `book/alicesw.js` | 爱丽丝书屋 | 爱丽丝书屋官方 REST API v1（R18），支持多栏组件化发现首页 (`getHome`)、分类与升降序筛选 (`filters`)、链接直达解析 (`resolveUrl`)、图形验证码账号密码登录及 Token 自动续期 |
+| `book/novelia.js` | 轻小说机翻机器人 | 轻小说机翻机器人（AutoNovel / `n.novelia.cc`）官方 REST API，支持多平台网络小说检索与筛选、成为小说家排行榜、多引擎译文（Sakura/GPT/有道/百度）与中日双语对照、账号密码登录（Token 自动续期）及云端阅读历史与收藏 |
+| `book/esjzone.js` | ESJ Zone | ESJ Zone 轻小说站（`esjzone.cc` / `one` / `me`），支持分类与 8 维排序筛选、关键词与标签搜索、多栏发现首页、账号密码（JinJing 令牌）与 Cookie 登录、个人收藏书架、多级分卷/折叠目录解析及正文清洗 |
 
 ### 漫画（`comic/`，8 个）
 
