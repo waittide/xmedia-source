@@ -327,7 +327,7 @@ function fetchProfile(ctx) {
 export default definePlugin({
   id: "netease-eapi",
   name: "网易云音乐",
-  version: "2.2.1",
+  version: "2.3.0",
   domain: "music",
   baseUrl: NE_HOST,
   group: "官方",
@@ -485,38 +485,6 @@ export default definePlugin({
   },
   getHome(ctx) {
     const sections = [];
-    if (hasSession(ctx)) {
-      try {
-        const dailyTracks = fetchDailyRecommendTracks(ctx);
-        if (dailyTracks.length > 0) {
-          sections.push({
-            id: "daily",
-            title: "每日推荐",
-            style: "list",
-            moreCategoryId: "playlist:daily",
-            items: dailyTracks.slice(0, 3),
-          });
-        }
-      } catch {
-        // Ignore daily recommendation failures when session lacks access.
-      }
-      try {
-        const profile = fetchProfile(ctx);
-        if (profile.loggedIn && profile.userId) {
-          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 24, 0);
-          if (myPlaylists.length > 0) {
-            sections.push({
-              id: "user_playlists",
-              title: "我的歌单",
-              style: "scroller",
-              items: myPlaylists,
-            });
-          }
-        }
-      } catch {
-        // Ignore user playlist failures.
-      }
-    }
 
     try {
       const seen = new Set();
@@ -537,12 +505,63 @@ export default definePlugin({
         sections.push({
           id: "recommended_playlists",
           title: "推荐歌单",
-          style: "scroller",
-          items: merged.slice(0, 24),
+          style: "banner",
+          items: merged.slice(0, 12),
         });
       }
     } catch {
       // Ignore recommended playlist failures.
+    }
+
+    if (hasSession(ctx)) {
+      try {
+        const dailyTracks = fetchDailyRecommendTracks(ctx);
+        if (dailyTracks.length > 0) {
+          sections.push({
+            id: "daily",
+            title: "每日推荐",
+            style: "list",
+            moreCategoryId: "playlist:daily",
+            items: dailyTracks.slice(0, 12),
+          });
+        }
+      } catch {
+        // Ignore daily recommendation failures when session lacks access.
+      }
+    }
+
+    try {
+      const newSongs = fetchNewSongs(ctx, 12);
+      if (newSongs.length > 0) {
+        sections.push({
+          id: "newsong",
+          title: "新歌速递",
+          style: "list",
+          moreCategoryId: "playlist:newsong",
+          items: newSongs.slice(0, 12),
+        });
+      }
+    } catch {
+      // Ignore new song failures.
+    }
+
+    if (hasSession(ctx)) {
+      try {
+        const profile = fetchProfile(ctx);
+        if (profile.loggedIn && profile.userId) {
+          const myPlaylists = fetchUserPlaylists(ctx, profile.userId, 24, 0);
+          if (myPlaylists.length > 0) {
+            sections.push({
+              id: "user_playlists",
+              title: "我的歌单",
+              style: "scroller",
+              items: myPlaylists,
+            });
+          }
+        }
+      } catch {
+        // Ignore user playlist failures.
+      }
     }
 
     try {
@@ -558,21 +577,6 @@ export default definePlugin({
       }
     } catch {
       // Ignore toplist failures.
-    }
-
-    try {
-      const newSongs = fetchNewSongs(ctx, 10);
-      if (newSongs.length > 0) {
-        sections.push({
-          id: "newsong",
-          title: "新歌速递",
-          style: "list",
-          moreCategoryId: "playlist:newsong",
-          items: newSongs.slice(0, 3),
-        });
-      }
-    } catch {
-      // Ignore new song failures.
     }
 
     return sections;
