@@ -536,6 +536,7 @@ function mapPgcSummary(item) {
     title,
     detailUrl,
     coverUrl: normalizeHttpsUrl(item.cover || item.pic || item.ss_horizontal_cover),
+    coverAspect: "3:4",
     remarks: remarkParts.join(" · ") || undefined,
     year: formatYear(item.pubtime || item.publish_time),
     area: nonEmpty(item.areas),
@@ -993,6 +994,7 @@ function fetchPgcDetail(ctx, target) {
     id: `ss${ssId}`,
     title: stripHtml(r.title || r.season_title) || `ss${ssId}`,
     coverUrl: normalizeHttpsUrl(r.cover),
+    coverAspect: "3:4",
     intro: nonEmpty(r.evaluate),
     year,
     area: areas || undefined,
@@ -1074,16 +1076,70 @@ function isMp4Format(fmt, url) {
   return /\.mp4(?:\?|$)/i.test(String(url || ""));
 }
 
+const BILI_MP4_QUALITY_LABELS = {
+  80: "1080P 高清",
+  64: "720P 高清",
+  32: "480P 清晰",
+  16: "360P 流畅",
+};
+
+function parseRequestedQn(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim().toLowerCase();
+  if (!s || s === "auto") return null;
+  if (s === "80" || s === "1080" || s === "1080p") return 80;
+  if (s === "64" || s === "720" || s === "720p") return 64;
+  if (s === "32" || s === "480" || s === "480p") return 32;
+  if (s === "16" || s === "360" || s === "360p") return 16;
+  const n = Number(s);
+  return n === 80 || n === 64 || n === 32 || n === 16 ? n : null;
+}
+
 function getPreferredQn(ctx) {
-  const pref = String(ctx.settings.preferredQuality || "auto").trim();
-  if (pref === "80" || pref === "64" || pref === "32" || pref === "16") {
-    return Number(pref);
-  }
+  const pref = parseRequestedQn(ctx.settings.preferredQuality);
+  if (pref) return pref;
   return hasSession(ctx) ? 80 : 64;
 }
 
+function buildBiliQualities(payloads, actualQn, loggedIn) {
+  const maxQn = loggedIn ? 80 : 64;
+  const labelMap = Object.assign({}, BILI_MP4_QUALITY_LABELS);
+  const qSet = new Set();
+
+  for (const payload of payloads) {
+    if (!payload || typeof payload !== "object") continue;
+    const acceptQ = Array.isArray(payload.accept_quality) ? payload.accept_quality : [];
+    const acceptD = Array.isArray(payload.accept_description) ? payload.accept_description : [];
+    for (let i = 0; i < acceptQ.length; i += 1) {
+      const q = Number(acceptQ[i]);
+      const desc = nonEmpty(acceptD[i]);
+      if (q > 0 && desc) {
+        labelMap[q] = desc;
+      }
+      if (q > 0 && q <= maxQn && BILI_MP4_QUALITY_LABELS[q]) {
+        qSet.add(q);
+      }
+    }
+  }
+  if (actualQn > 0 && BILI_MP4_QUALITY_LABELS[actualQn]) {
+    qSet.add(actualQn);
+  }
+  if (qSet.size === 0) {
+    if (loggedIn) qSet.add(80);
+    qSet.add(64);
+    qSet.add(32);
+    qSet.add(16);
+  }
+  return Array.from(qSet)
+    .sort((a, b) => b - a)
+    .map((q) => ({
+      id: String(q),
+      label: labelMap[q] || `${q}`,
+    }));
+}
+
 /** @returns {import("../types/plugin-sdk.d.ts").VideoPlayResult} */
-function resolveUgcPlayInfo(ctx, target) {
+function resolveUgcPlayInfo(ctx, target, requestedQuality) {
   let bvid = target.bvid;
   let aid = target.aid;
   let cid = target.cid;
@@ -1105,24 +1161,31 @@ function resolveUgcPlayInfo(ctx, target) {
     throw new Error("未能确定视频 cid，无法获取播放地址");
   }
 
-  const qn = getPreferredQn(ctx);
+  const loggedIn = hasSession(ctx);
+  const explicitQn = parseRequestedQn(requestedQuality);
+  const qn = explicitQn || getPreferredQn(ctx);
   const avoidPcdn = ctx.settings.avoidPcdn !== false;
   const baseParams = Object.assign(
     bvid ? { bvid } : { aid },
     { cid, qn, fnval: 1, fnver: 0, fourk: 0 }
   );
 
-  // 1. HTML5 MP4 mode (`platform=html5&high_quality=1`): guaranteed muxed MP4 and official CDN
+  // 1. HTML5 MP4 mode: guaranteed muxed MP4 and official CDN
   let html5Pick = null;
   let html5Quality = 0;
+  let html5Payload = null;
   try {
     const h5 = biliApiGet(
       ctx,
       "/x/player/wbi/playurl",
-      Object.assign({}, baseParams, { platform: "html5", high_quality: 1 }),
+      Object.assign({}, baseParams, {
+        platform: "html5",
+        high_quality: qn >= 64 ? 1 : 0,
+      }),
       { wbi: true }
     );
     const d = h5.data || {};
+    html5Payload = d;
     const pick = pickBestDurlStream(d.durl, avoidPcdn);
     if (pick && isMp4Format(d.format, pick.url)) {
       html5Pick = pick;
@@ -1132,30 +1195,50 @@ function resolveUgcPlayInfo(ctx, target) {
     // Fall through to standard fnval=1 attempt below.
   }
 
-  // If HTML5 already gave us an official CDN stream at the desired quality, use it immediately.
-  const desiredMinQn = hasSession(ctx) ? qn : Math.min(qn, 64);
-  if (html5Pick && (!avoidPcdn || !html5Pick.isPcdn) && html5Quality >= desiredMinQn) {
-    return { streamUrl: html5Pick.url, streamType: "mp4" };
+  const desiredMinQn = loggedIn ? qn : Math.min(qn, 64);
+  const html5MatchesDesired = explicitQn
+    ? html5Quality === explicitQn
+    : html5Quality >= desiredMinQn;
+
+  if (html5Pick && (!avoidPcdn || !html5Pick.isPcdn) && html5MatchesDesired) {
+    const activeQn = html5Quality || qn;
+    return {
+      streamUrl: html5Pick.url,
+      streamType: "mp4",
+      quality: String(activeQn),
+      qualities: buildBiliQualities([html5Payload], activeQn, loggedIn),
+    };
   }
 
-  // 2. Fallback / higher-quality check: standard WBI fnval=1 (only accepting MP4, preferring official backup_url)
+  // 2. Fallback / exact-quality check: standard WBI fnval=1
+  let stdPayload = null;
   try {
     const std = biliApiGet(
       ctx,
       "/x/player/wbi/playurl",
-      Object.assign({}, baseParams, hasSession(ctx) ? {} : { try_look: 1 }),
+      Object.assign({}, baseParams, loggedIn ? {} : { try_look: 1 }),
       { wbi: true }
     );
     const d = std.data || {};
+    stdPayload = d;
     const pick = pickBestDurlStream(d.durl, avoidPcdn);
     const stdQuality = Number(d.quality || 0);
     if (pick && isMp4Format(d.format, pick.url)) {
-      if (
-        !html5Pick ||
-        (avoidPcdn && html5Pick.isPcdn && !pick.isPcdn) ||
-        (stdQuality > html5Quality && (!avoidPcdn || !pick.isPcdn))
-      ) {
-        return { streamUrl: pick.url, streamType: "mp4" };
+      const preferStd = explicitQn
+        ? !html5Pick ||
+          Math.abs(stdQuality - explicitQn) < Math.abs(html5Quality - explicitQn) ||
+          (stdQuality === html5Quality && avoidPcdn && html5Pick.isPcdn && !pick.isPcdn)
+        : !html5Pick ||
+          (avoidPcdn && html5Pick.isPcdn && !pick.isPcdn) ||
+          (stdQuality > html5Quality && (!avoidPcdn || !pick.isPcdn));
+      if (preferStd) {
+        const activeQn = stdQuality || qn;
+        return {
+          streamUrl: pick.url,
+          streamType: "mp4",
+          quality: String(activeQn),
+          qualities: buildBiliQualities([stdPayload, html5Payload], activeQn, loggedIn),
+        };
       }
     }
   } catch {
@@ -1163,13 +1246,19 @@ function resolveUgcPlayInfo(ctx, target) {
   }
 
   if (html5Pick) {
-    return { streamUrl: html5Pick.url, streamType: "mp4" };
+    const activeQn = html5Quality || qn;
+    return {
+      streamUrl: html5Pick.url,
+      streamType: "mp4",
+      quality: String(activeQn),
+      qualities: buildBiliQualities([html5Payload, stdPayload], activeQn, loggedIn),
+    };
   }
   throw new Error("未能获取到可播放的 MP4 视频流（该视频可能需要登录或受权限限制）");
 }
 
 /** @returns {import("../types/plugin-sdk.d.ts").VideoPlayResult} */
-function resolvePgcPlayInfo(ctx, target) {
+function resolvePgcPlayInfo(ctx, target, requestedQuality) {
   let epId = target.epId;
   let cid = target.cid;
 
@@ -1183,7 +1272,9 @@ function resolvePgcPlayInfo(ctx, target) {
     cid = eps[0].cid;
   }
 
-  const qn = getPreferredQn(ctx);
+  const loggedIn = hasSession(ctx);
+  const explicitQn = parseRequestedQn(requestedQuality);
+  const qn = explicitQn || getPreferredQn(ctx);
   const avoidPcdn = ctx.settings.avoidPcdn !== false;
   const baseParams = {
     ep_id: epId,
@@ -1195,24 +1286,42 @@ function resolvePgcPlayInfo(ctx, target) {
   if (cid) baseParams.cid = cid;
 
   let lastErr = null;
-  const attempts = [
-    Object.assign({}, baseParams, { platform: "html5", high_quality: 1 }),
-    baseParams,
-  ];
+  let best = null;
+  const payloads = [];
+  const attempts =
+    explicitQn && explicitQn < 64
+      ? [baseParams, Object.assign({}, baseParams, { platform: "html5", high_quality: 0 })]
+      : [Object.assign({}, baseParams, { platform: "html5", high_quality: 1 }), baseParams];
   for (const params of attempts) {
     try {
       const json = biliApiGet(ctx, "/pgc/player/web/playurl", params, { wbi: false });
       const res = json.result || json.data || {};
+      payloads.push(res);
       const pick = pickBestDurlStream(res.durl, avoidPcdn);
       if (pick && isMp4Format(res.format, pick.url)) {
-        if (res.is_preview === 1) {
-          ctx.toast("当前仅可试看该剧集片段，完整观看需登录大会员账号");
+        const resQn = Number(res.quality || qn);
+        if (!best || (explicitQn && resQn === explicitQn && best.qn !== explicitQn)) {
+          best = { pick, res, qn: resQn };
         }
-        return { streamUrl: pick.url, streamType: "mp4" };
+        if (!explicitQn || resQn === explicitQn) {
+          break;
+        }
       }
     } catch (e) {
       lastErr = e;
     }
+  }
+
+  if (best) {
+    if (best.res.is_preview === 1) {
+      ctx.toast("当前仅可试看该剧集片段，完整观看需登录大会员账号");
+    }
+    return {
+      streamUrl: best.pick.url,
+      streamType: "mp4",
+      quality: String(best.qn || qn),
+      qualities: buildBiliQualities(payloads, best.qn || qn, loggedIn),
+    };
   }
 
   if (lastErr) throw lastErr;
@@ -1245,6 +1354,7 @@ function searchDirectTarget(ctx, keyword) {
         title: detail.title,
         detailUrl: `${BASE_URL}/bangumi/play/${encodeURIComponent(detail.id)}`,
         coverUrl: detail.coverUrl,
+        coverAspect: detail.coverAspect || "3:4",
         remarks: detail.remarks,
         year: detail.year,
         area: detail.area,
@@ -1259,7 +1369,7 @@ function searchDirectTarget(ctx, keyword) {
 export default definePlugin({
   id: "bilibili",
   name: "哔哩哔哩 (Bilibili)",
-  version: "1.0.0",
+  version: "1.2.0",
   domain: "video",
   baseUrl: BASE_URL,
   group: "影视 · 官方平台",
@@ -1267,6 +1377,7 @@ export default definePlugin({
     "哔哩哔哩官方 Web API，支持 WBI 签名、扫码/Cookie 登录、发现首页、全站/分区/番剧影视榜单、筛选搜索、多P与合集选集、链接直达及官方 CDN MP4 播放（未登录最高 720P，登录后最高 1080P）",
   checkKeyword: "黑神话",
   rateLimit: "2/1000",
+  coverAspect: "16:9",
   weight: 95,
   headers: DEFAULT_HEADERS,
   mediaHeaders: MEDIA_HEADERS,
@@ -1506,14 +1617,14 @@ export default definePlugin({
     }
 
     try {
-      const rcmd = fetchRcmdVideos(ctx, 1, 10);
+      const rcmd = fetchRcmdVideos(ctx, 1, 12);
       if (rcmd.items.length > 0) {
         sections.push({
           id: "rcmd",
           title: hasSession(ctx) ? "为你推荐" : "首页推荐",
-          style: "banner",
+          style: "grid",
           moreCategoryId: "rcmd",
-          items: rcmd.items.slice(0, 8),
+          items: rcmd.items.slice(0, 12),
         });
       }
     } catch {
@@ -1557,6 +1668,7 @@ export default definePlugin({
           id: "pgc_1",
           title: "番剧热播榜",
           style: "scroller",
+          coverAspect: "3:4",
           moreCategoryId: "pgc:1",
           items: bgm.slice(0, 12),
         });
@@ -1736,14 +1848,14 @@ export default definePlugin({
     }
     return fetchPgcDetail(ctx, target);
   },
-  getPlayInfo(ctx, { playUrl }) {
+  getPlayInfo(ctx, { playUrl, quality }) {
     const target = parseBiliTarget(playUrl);
     if (!target) {
       throw new Error(`无法解析的哔哩哔哩播放地址：${playUrl || ""}`);
     }
     if (target.kind === "ugc") {
-      return resolveUgcPlayInfo(ctx, target);
+      return resolveUgcPlayInfo(ctx, target, quality);
     }
-    return resolvePgcPlayInfo(ctx, target);
+    return resolvePgcPlayInfo(ctx, target, quality);
   },
 });

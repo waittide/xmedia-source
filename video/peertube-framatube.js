@@ -26,13 +26,14 @@ function mapVideoItem(v) {
 export default definePlugin({
   id: "peertube-framatube",
   name: "PeerTube",
-  version: "2.0.0",
+  version: "2.2.0",
   domain: "video",
   baseUrl: HOST,
   group: "影视 · 开源公共",
   description: "PeerTube v1 REST API，支持分类、搜索、HLS/fMP4 与字幕流",
   checkKeyword: "blender",
   rateLimit: "5/1000",
+  coverAspect: "16:9",
   weight: 90,
   headers: {
     "User-Agent": "xmedia/0.1.0",
@@ -67,25 +68,28 @@ export default definePlugin({
   getDetail(ctx, { vodId, detailUrl }) {
     const url = detailUrl || `${HOST}/api/v1/videos/${encodeURIComponent(String(vodId || ""))}`;
     const v = ctx.http.get(url).json();
-    const playlist =
+    const uuid = String(v.uuid || vodId || "");
+    const hasStream = Boolean(
       (v.streamingPlaylists && v.streamingPlaylists[0] && v.streamingPlaylists[0].playlistUrl) ||
-      (v.files && v.files[0] && v.files[0].fileUrl) ||
-      (v.streamingPlaylists &&
-        v.streamingPlaylists[0] &&
-        v.streamingPlaylists[0].files &&
-        v.streamingPlaylists[0].files[0] &&
-        v.streamingPlaylists[0].files[0].fileUrl) ||
-      "";
-    const playGroups = playlist
+        (v.files && v.files.length > 0) ||
+        (v.streamingPlaylists &&
+          v.streamingPlaylists[0] &&
+          v.streamingPlaylists[0].files &&
+          v.streamingPlaylists[0].files.length > 0),
+    );
+    const playUrl = uuid
+      ? `${HOST}/api/v1/videos/${encodeURIComponent(uuid)}`
+      : url;
+    const playGroups = hasStream
       ? [
           {
             name: "默认线路",
-            episodes: [{ name: String(v.name || "播放"), playUrl: String(playlist) }],
+            episodes: [{ name: String(v.name || "播放"), playUrl }],
           },
         ]
       : [];
     return {
-      id: String(v.uuid || vodId || ""),
+      id: uuid,
       title: String(v.name || ""),
       coverUrl: v.thumbnailPath ? `${HOST}${v.thumbnailPath}` : undefined,
       intro: v.description ? String(v.description) : undefined,
@@ -94,5 +98,87 @@ export default definePlugin({
       remarks: v.category && v.category.label ? String(v.category.label) : undefined,
       playGroups,
     };
+  },
+  getPlayInfo(ctx, { playUrl, quality }) {
+    const raw = String(playUrl || "").trim();
+    if (!raw) throw new Error("缺少 PeerTube 播放地址");
+    if (!/\/api\/v1\/videos\/[^/?#]+$/i.test(raw)) {
+      return {
+        streamUrl: raw,
+        streamType: /\.m3u8(?:\?|$)/i.test(raw) ? "hls" : "mp4",
+      };
+    }
+    const v = ctx.http.get(raw).json() || {};
+    const hlsPlaylist =
+      (v.streamingPlaylists && v.streamingPlaylists[0] && v.streamingPlaylists[0].playlistUrl) || "";
+    const allFiles = [];
+    if (Array.isArray(v.files)) {
+      for (const f of v.files) allFiles.push(f);
+    }
+    if (
+      v.streamingPlaylists &&
+      v.streamingPlaylists[0] &&
+      Array.isArray(v.streamingPlaylists[0].files)
+    ) {
+      for (const f of v.streamingPlaylists[0].files) allFiles.push(f);
+    }
+
+    const byRes = new Map();
+    for (const f of allFiles) {
+      if (!f || !f.fileUrl) continue;
+      const resId = Number(f.resolution && f.resolution.id);
+      const key = Number.isFinite(resId) && resId > 0 ? String(resId) : String((f.resolution && f.resolution.label) || "default");
+      const label = String((f.resolution && f.resolution.label) || (resId > 0 ? `${resId}p` : "默认"));
+      if (!byRes.has(key)) {
+        byRes.set(key, {
+          id: key,
+          rank: Number.isFinite(resId) ? resId : 0,
+          label,
+          url: String(f.fileUrl),
+        });
+      }
+    }
+    const fileVariants = Array.from(byRes.values()).sort((a, b) => b.rank - a.rank);
+
+    const qualities = [];
+    if (hlsPlaylist) {
+      qualities.push({ id: "auto", label: "自动 (HLS)" });
+    }
+    for (const variant of fileVariants) {
+      qualities.push({ id: variant.id, label: variant.label });
+    }
+
+    const reqQuality = String(quality || "").trim();
+    if (reqQuality && reqQuality !== "auto") {
+      const matched = fileVariants.find((item) => item.id === reqQuality || item.label === reqQuality);
+      if (matched) {
+        return {
+          streamUrl: matched.url,
+          streamType: "mp4",
+          quality: matched.id,
+          qualities,
+        };
+      }
+    }
+
+    if (hlsPlaylist) {
+      return {
+        streamUrl: String(hlsPlaylist),
+        streamType: "hls",
+        quality: "auto",
+        qualities,
+      };
+    }
+
+    if (fileVariants.length > 0) {
+      return {
+        streamUrl: fileVariants[0].url,
+        streamType: "mp4",
+        quality: fileVariants[0].id,
+        qualities,
+      };
+    }
+
+    throw new Error("该 PeerTube 视频暂无可播放流地址");
   },
 });

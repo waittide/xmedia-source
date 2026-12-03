@@ -19,13 +19,14 @@ function mapDoc(doc) {
 export default definePlugin({
   id: "internet-archive-video",
   name: "Internet Archive Video",
-  version: "2.0.0",
+  version: "2.1.0",
   domain: "video",
   baseUrl: "https://archive.org",
   group: "影视 · 开源公共",
   description: "Internet Archive 公共领域影视，支持集合浏览、搜索与 Range MP4 直连",
   checkKeyword: "Big Buck Bunny",
   rateLimit: "4/1000",
+  coverAspect: "4:3",
   weight: 88,
   headers: {
     "User-Agent": "xmedia/0.1.0",
