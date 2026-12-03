@@ -51,10 +51,11 @@ https://raw.githubusercontent.com/waittide/xmedia-source/main/index.min.json
 | `music/internet-archive.js` | Internet Archive Audio | Internet Archive 公开音频库 |
 | `music/itunes-lrclib.js` | iTunes Search + LRCLIB | Apple iTunes 官方搜索（30s M4A 试听）配合 LRCLIB 同步歌词 |
 
-### 影视（`video/`，6 个）
+### 影视（`video/`，7 个）
 
 | 文件 | 插件 | 说明 |
 | --- | --- | --- |
+| `video/bilibili.js` | 哔哩哔哩 (Bilibili) | 哔哩哔哩官方 Web API，支持 WBI 签名、扫码 / Cookie 登录、发现首页、全站 / 分区 / 番剧影视榜单、筛选搜索、多 P 与合集选集、链接直达及官方 CDN MP4 播放 |
 | `video/ikunzy.js` | 爱坤资源 (ikunzy) | AppleCMS v10 节点，支持搜索、分类浏览与 HLS 播放 |
 | `video/moduzy.js` | 魔都资源 (moduzy) | AppleCMS v10 节点，支持搜索、分类浏览与 HLS 播放 |
 | `video/suoniapi.js` | 索尼资源 (suoniapi) | AppleCMS v10 节点，支持分类浏览与 HLS 播放（上游关闭关键词搜索） |
