@@ -185,7 +185,7 @@ function buildExploreCategories() {
 export default definePlugin({
   id: "picacomic",
   name: "哔咔漫画",
-  version: "2.0.1",
+  version: "2.1.0",
   domain: "comic",
   baseUrl: "https://picaapi.picacomic.com",
   group: "R18,中文",
@@ -387,5 +387,41 @@ export default definePlugin({
       }
     }
     return urls;
+  },
+  getComments(ctx, { targetId, detailUrl, comicUrl, chapterUrl, page }) {
+    const id = comicIdFromUrl(detailUrl || comicUrl || chapterUrl || targetId || "");
+    if (!id) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    const d = picaApi(ctx, `comics/${encodeURIComponent(id)}/comments?page=${pn}`);
+    const commentsObj = (d && d.comments) || {};
+    const docs = Array.isArray(commentsObj.docs) ? commentsObj.docs : [];
+    const tops = pn === 1 && Array.isArray(d && d.topComments) ? d.topComments : [];
+    const seen = new Set();
+    const items = [];
+    for (const c of [...tops, ...docs]) {
+      if (!c || c.hide) continue;
+      const cid = String(c._id || c.id || "");
+      if (cid && seen.has(cid)) continue;
+      if (cid) seen.add(cid);
+      const content = String(c.content || "").trim();
+      if (!content) continue;
+      const user = c._user || {};
+      items.push({
+        id: cid || `pica-${pn}-${items.length}`,
+        author: String(user.name || "哔咔用户").trim(),
+        avatarUrl: imgUrl(user.avatar) || undefined,
+        content,
+        createdAt: c.created_at ? String(c.created_at) : undefined,
+        likes: Number(c.likesCount || 0) || 0,
+        replyCount: Number(c.commentsCount || 0) || 0,
+      });
+    }
+    const total = Number(commentsObj.total || items.length);
+    const totalPages = Number(commentsObj.pages || 1);
+    return {
+      items,
+      total,
+      hasMore: pn < totalPages && docs.length > 0,
+    };
   },
 });

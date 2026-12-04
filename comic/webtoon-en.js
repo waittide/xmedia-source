@@ -29,7 +29,7 @@ function parseSearchOrExplore(ctx, url) {
 export default definePlugin({
   id: "webtoon-en",
   name: "WEBTOON",
-  version: "2.0.0",
+  version: "2.1.0",
   domain: "comic",
   baseUrl: "https://www.webtoons.com/en",
   group: "Webtoon,EN",
@@ -119,5 +119,68 @@ export default definePlugin({
       if (url) pages.push(url);
     }
     return pages;
+  },
+  getComments(ctx, { detailUrl, comicUrl, chapterUrl, page, sort }) {
+    const raw = String(chapterUrl || detailUrl || comicUrl || "");
+    const titleMatch = /title_no=(\d+)/i.exec(raw);
+    if (!titleMatch) return { items: [], total: 0, hasMore: false };
+    const epMatch = /episode_no=(\d+)/i.exec(raw);
+    const titleNo = titleMatch[1];
+    const episodeNo = epMatch ? epMatch[1] : "1";
+    const scope = /\/canvas\//i.test(raw) ? "c" : "w";
+    const pageId = `${scope}_${titleNo}_${episodeNo}`;
+    const pn = Math.max(1, Number(page || 1));
+    if (pn > 1) return { items: [], hasMore: false };
+    const resp = ctx.http.get(
+      `https://www.webtoons.com/p/api/community/v1/page/${encodeURIComponent(pageId)}/posts/search`,
+      {
+        query: {
+          pinRepresentation: "distinct",
+          prevSize: 0,
+          nextSize: 30,
+          sort: sort === "latest" ? "NEWEST" : "TOP",
+        },
+        headers: Object.assign({}, WEBTOON_HEADERS, {
+          "Service-Ticket-Id": "epicom",
+          Accept: "application/json",
+        }),
+      }
+    );
+    if (!resp.ok) return { items: [], total: 0, hasMore: false };
+    const data = resp.json() || {};
+    const result = data.result || {};
+    const rawPosts = []
+      .concat(Array.isArray(result.tops) ? result.tops : [])
+      .concat(Array.isArray(result.posts) ? result.posts : []);
+    const seen = new Set();
+    const items = [];
+    for (const p of rawPosts) {
+      if (!p || typeof p !== "object") continue;
+      const pid = String(p.id || "");
+      if (pid && seen.has(pid)) continue;
+      if (pid) seen.add(pid);
+      const bodyText =
+        typeof p.body === "string"
+          ? p.body
+          : p.body && typeof p.body.contents === "string"
+            ? p.body.contents
+            : "";
+      const content = String(bodyText || "").trim();
+      if (!content) continue;
+      const authorObj = p.author || p.createdBy || {};
+      const author = String(
+        authorObj.name || authorObj.username || authorObj.displayName || p.createdByName || "WEBTOON Reader"
+      ).trim();
+      items.push({
+        id: pid || `wt-${items.length}`,
+        author,
+        content,
+        createdAt: p.createdAt || undefined,
+        likes: Number(p.likeCount || p.reactionCount || 0) || 0,
+        replyCount: Number(p.childPostCount || p.replyCount || 0) || 0,
+      });
+    }
+    const total = Number(result.activeRootPostCount || result.activePostCount || items.length);
+    return { items, total, hasMore: false };
   },
 });

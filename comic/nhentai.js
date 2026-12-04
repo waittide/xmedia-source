@@ -66,7 +66,7 @@ function mapSearchItem(g) {
 export default definePlugin({
   id: "nhentai",
   name: "nhentai",
-  version: "2.0.1",
+  version: "2.1.0",
   domain: "comic",
   baseUrl: "https://nhentai.net",
   group: "R18,Doujinshi",
@@ -158,5 +158,47 @@ export default definePlugin({
   getPages(ctx, { chapterUrl }) {
     const g = fetchNhentaiJson(ctx, chapterUrl);
     return (g.pages || []).map((p) => imageUrl(p.path));
+  },
+  getComments(ctx, { targetId, detailUrl, comicUrl, chapterUrl, page }) {
+    const m = /(\d+)/.exec(String(detailUrl || comicUrl || chapterUrl || targetId || ""));
+    if (!m) return { items: [], total: 0, hasMore: false };
+    const data = fetchNhentaiJson(ctx, `https://nhentai.net/api/v2/galleries/${m[1]}/comments`);
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray(data && data.result)
+        ? data.result
+        : Array.isArray(data && data.comments)
+          ? data.comments
+          : [];
+    const pn = Math.max(1, Number(page || 1));
+    const pageSize = 20;
+    const start = (pn - 1) * pageSize;
+    const mapped = list
+      .map((c, idx) => {
+        const body = String((c && (c.body || c.comment)) || "").trim();
+        if (!body) return null;
+        const poster = (c && c.poster) || {};
+        const rawAv = poster.avatar_url ? String(poster.avatar_url).trim() : "";
+        const avatarUrl = rawAv
+          ? /^https?:\/\//i.test(rawAv)
+            ? rawAv
+            : `https://i1.nhentai.net/${rawAv.replace(/^\/+/, "")}`
+          : undefined;
+        return {
+          id: String((c && c.id) || `nh-${idx}`),
+          author: String(poster.username || "nhentai user").trim(),
+          avatarUrl,
+          content: body,
+          createdAt: Number((c && c.post_date) || 0) || undefined,
+          likes: 0,
+          replyCount: 0,
+        };
+      })
+      .filter(Boolean);
+    return {
+      items: mapped.slice(start, start + pageSize),
+      total: mapped.length,
+      hasMore: start + pageSize < mapped.length,
+    };
   },
 });
