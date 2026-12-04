@@ -645,7 +645,7 @@ function formatChapterHtml(ctx, rawBodyHtml, showImages) {
 export default definePlugin({
   id: "esjzone",
   name: "ESJ Zone",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "book",
   baseUrl: DEFAULT_SITE_BASE,
   group: "轻小说 · 社区",
@@ -1032,6 +1032,47 @@ export default definePlugin({
       title: pageTitle || undefined,
       content: formatted.content,
       rawHtml: formatted.rawHtml,
+    };
+  },
+  getComments(ctx, { detailUrl, bookUrl, chapterUrl, page }) {
+    const rawUrl = String(chapterUrl || detailUrl || bookUrl || "").trim();
+    if (!rawUrl || (!ESJ_HOST_RE.test(rawUrl) && !rawUrl.startsWith("/"))) {
+      return { items: [], total: 0, hasMore: false };
+    }
+    const pn = Math.max(1, Number(page || 1));
+    if (pn > 1) return { items: [], hasMore: false };
+    const normalized = normalizeEsjUrl(ctx, rawUrl);
+    const { html } = fetchHtml(ctx, normalized);
+    const blocks = ctx.html.selectList(html, "section.comments .comment, .comment-list .comment, div.comment");
+    const items = [];
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      const content = String(
+        ctx.html.selectText(block, ".comment-text@text || .comment-body p@text || .comment-content@text") || ""
+      ).trim();
+      if (!content) continue;
+      const author =
+        String(
+          ctx.html.selectText(block, ".comment-author-name@text || .comment-meta a@text || h4@text") || ""
+        ).trim() || "ESJ 讀者";
+      const avatarRaw = String(ctx.html.selectText(block, "img@src") || "").trim();
+      const createdAt =
+        String(ctx.html.selectText(block, ".comment-meta span@text || time@text || .comment-date@text") || "").trim() ||
+        undefined;
+      items.push({
+        id: `esj-${i}`,
+        author,
+        avatarUrl: avatarRaw ? normalizeEsjUrl(ctx, avatarRaw) : undefined,
+        content,
+        createdAt,
+        likes: 0,
+        replyCount: 0,
+      });
+    }
+    return {
+      items,
+      total: items.length,
+      hasMore: false,
     };
   },
 });

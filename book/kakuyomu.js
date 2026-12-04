@@ -288,7 +288,7 @@ function formatEpisodeHtml(rawBodyHtml, rubyStyle) {
 export default definePlugin({
   id: "kakuyomu",
   name: "Kakuyomu",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "book",
   baseUrl: BASE_URL,
   group: "日轻 · 原站",
@@ -566,6 +566,57 @@ export default definePlugin({
       title: title || undefined,
       content: formatted.content,
       rawHtml: formatted.rawHtml,
+    };
+  },
+  getComments(ctx, { targetId, detailUrl, bookUrl, chapterUrl, page }) {
+    const ref = parseKakuyomuRef(detailUrl || bookUrl || chapterUrl || targetId);
+    if (!ref || !ref.workId) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    let apollo = {};
+    let html = "";
+    try {
+      const res = fetchApolloState(
+        ctx,
+        `/works/${ref.workId}/reviews`,
+        pn > 1 ? { page: pn } : undefined
+      );
+      apollo = res.apollo;
+      html = res.html;
+    } catch {
+      if (pn > 1) return { items: [], hasMore: false };
+      const fallback = fetchApolloState(ctx, `/works/${ref.workId}`);
+      apollo = fallback.apollo;
+      html = fallback.html;
+    }
+
+    const seen = new Set();
+    const items = [];
+    for (const key of Object.keys(apollo)) {
+      const entry = apollo[key];
+      if (!entry || typeof entry !== "object") continue;
+      const tn = String(entry.__typename || "");
+      if (!/Review/i.test(tn) && !/Review:/i.test(key)) continue;
+      const title = String(entry.title || "").trim();
+      const body = String(entry.body || "").trim();
+      const content = [title, body].filter(Boolean).join("\n");
+      if (!content) continue;
+      const rid = String(entry.id || key);
+      if (seen.has(rid)) continue;
+      seen.add(rid);
+      const reviewer = resolveRef(apollo, entry.reviewer || entry.author || entry.user) || {};
+      items.push({
+        id: rid,
+        author: String(reviewer.activityName || reviewer.name || "Kakuyomu 読者").trim(),
+        content,
+        createdAt: entry.createdAt ? String(entry.createdAt) : undefined,
+        likes: Number(entry.totalLikes || entry.likeCount || 0) || 0,
+        replyCount: 0,
+      });
+    }
+    const hasNext = /rel="next"|c-pager__item--next/i.test(html) && items.length > 0;
+    return {
+      items,
+      hasMore: hasNext,
     };
   },
 });

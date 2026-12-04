@@ -320,7 +320,7 @@ function extractTextBlocks(html) {
 export default definePlugin({
   id: "syosetu",
   name: "成为小说家吧 (Syosetu)",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "book",
   baseUrl: BASE_URL,
   group: "日轻 · 原站",
@@ -677,5 +677,61 @@ export default definePlugin({
       content: textParts.join("\n\n"),
       rawHtml: htmlParts.join("\n"),
     };
+  },
+  getComments(ctx, { targetId, detailUrl, bookUrl, chapterUrl, page }) {
+    const ref = parseSyosetuRef(chapterUrl || detailUrl || bookUrl || targetId);
+    if (!ref || !ref.ncode) return { items: [], total: 0, hasMore: false };
+    const novelResp = ctx.http.get(`${BASE_URL}/${ref.ncode}/`, { headers: DEFAULT_HEADERS });
+    if (!novelResp.ok) return { items: [], total: 0, hasMore: false };
+    const impMatch = /novelcom\.syosetu\.com\/impression\/list\/ncode\/(\d+)\//i.exec(
+      String(novelResp.text || "")
+    );
+    if (!impMatch) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    const epPart = ref.kind === "chapter" && ref.episode ? `no/${ref.episode}/` : "";
+    const impUrl = `https://novelcom.syosetu.com/impression/list/ncode/${impMatch[1]}/${epPart}`;
+    const impResp = ctx.http.get(impUrl, {
+      query: pn > 1 ? { p: pn } : undefined,
+      headers: DEFAULT_HEADERS,
+    });
+    if (!impResp.ok) return { items: [], total: 0, hasMore: false };
+    const html = String(impResp.text || "");
+    const cards = ctx.html.selectList(html, ".c-panel, .waku");
+    const items = [];
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const body =
+        String(
+          ctx.html.selectText(
+            card,
+            ".c-panel__body@text || .p-impression__comment@text || .comment@text"
+          ) || ""
+        ).trim();
+      if (!body) continue;
+      const author =
+        String(
+          ctx.html.selectText(
+            card,
+            ".c-panel__header a@text || .p-impression__writer@text || .comment_authorbox a@text"
+          ) || ""
+        ).trim() || "なろう読者";
+      const createdAt =
+        String(
+          ctx.html.selectText(
+            card,
+            ".c-panel__date@text || .p-impression__date@text || .comment_info@text"
+          ) || ""
+        ).trim() || undefined;
+      items.push({
+        id: `syo-${pn}-${i}`,
+        author,
+        content: body,
+        createdAt,
+        likes: 0,
+        replyCount: 0,
+      });
+    }
+    const hasMore = /c-pager__item--next|nextlink/i.test(html) && items.length > 0;
+    return { items, hasMore };
   },
 });

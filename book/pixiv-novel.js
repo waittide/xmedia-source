@@ -534,7 +534,7 @@ function formatPixivNovelContent(rawContent, embeddedImages, ctx) {
 export default definePlugin({
   id: "pixiv-novel",
   name: "Pixiv 小说",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "book",
   baseUrl: BASE_URL,
   group: "轻小说 · 同人",
@@ -1042,6 +1042,49 @@ export default definePlugin({
       title: title || undefined,
       content: formatted.content,
       rawHtml: formatted.rawHtml,
+    };
+  },
+  getComments(ctx, { targetId, detailUrl, bookUrl, chapterUrl, page }) {
+    let ref = parsePixivRef(chapterUrl) || parsePixivRef(detailUrl || bookUrl || targetId);
+    if (!ref) return { items: [], total: 0, hasMore: false };
+    let novelId = "";
+    if (ref.kind === "novel") {
+      novelId = ref.id;
+    } else if (ref.kind === "series") {
+      const eps = fetchSeriesChapters(ctx, ref.id);
+      const firstRef = eps.length > 0 ? parsePixivRef(eps[0].url) : null;
+      if (firstRef && firstRef.kind === "novel") novelId = firstRef.id;
+    }
+    if (!novelId) return { items: [], total: 0, hasMore: false };
+
+    const pn = Math.max(1, Number(page || 1));
+    const limit = 20;
+    const offset = (pn - 1) * limit;
+    const { body } = ajaxGet(ctx, "/ajax/novels/comments/roots", {
+      novel_id: novelId,
+      offset,
+      limit,
+      lang: "zh",
+    });
+    const list = Array.isArray(body && body.comments) ? body.comments : [];
+    const items = list
+      .map((c, idx) => {
+        const text = String((c && c.comment) || "").trim();
+        if (!text) return null;
+        return {
+          id: String((c && c.id) || `px-${offset + idx}`),
+          author: String((c && c.userName) || "Pixiv 用户").trim(),
+          avatarUrl: c && c.img ? String(c.img) : undefined,
+          content: text,
+          createdAt: c && c.commentDate ? String(c.commentDate) : undefined,
+          likes: 0,
+          replyCount: c && c.hasReplies ? 1 : 0,
+        };
+      })
+      .filter(Boolean);
+    return {
+      items,
+      hasMore: Boolean(body && body.hasNext),
     };
   },
 });
