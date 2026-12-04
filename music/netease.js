@@ -324,10 +324,44 @@ function fetchProfile(ctx) {
   }
 }
 
+function mapNeteaseComment(c) {
+  if (!c || typeof c !== "object") return null;
+  const content = String(c.content || "").trim();
+  if (!content) return null;
+  const user = c.user || {};
+  const loc = c.ipLocation && c.ipLocation.location ? String(c.ipLocation.location).trim() : "";
+  const beReplied = Array.isArray(c.beReplied) ? c.beReplied : [];
+  const replies = beReplied
+    .map((r, idx) => {
+      const rc = String((r && r.content) || "").trim();
+      if (!rc) return null;
+      const ru = (r && r.user) || {};
+      return {
+        id: String((r && r.beRepliedCommentId) || `br-${idx}`),
+        author: String(ru.nickname || "网易云用户"),
+        avatarUrl: ru.avatarUrl ? String(ru.avatarUrl).replace(/^http:/i, "https:") : undefined,
+        content: rc,
+        likes: 0,
+      };
+    })
+    .filter(Boolean);
+  return {
+    id: String(c.commentId || ""),
+    author: String(user.nickname || "网易云用户"),
+    avatarUrl: user.avatarUrl ? String(user.avatarUrl).replace(/^http:/i, "https:") : undefined,
+    content,
+    createdAt: Number(c.time || 0) || undefined,
+    likes: Number(c.likedCount || 0) || 0,
+    replyCount: replies.length,
+    location: loc || undefined,
+    replies,
+  };
+}
+
 export default definePlugin({
   id: "netease-eapi",
   name: "网易云音乐",
-  version: "2.3.0",
+  version: "2.4.0",
   domain: "music",
   baseUrl: NE_HOST,
   group: "官方",
@@ -767,5 +801,48 @@ export default definePlugin({
     const translatedLyric = (json.tlyric && json.tlyric.lyric) || null;
     if (!lyric) return null;
     return { lyric, translatedLyric };
+  },
+  getComments(ctx, { targetId, trackId, detailUrl, page, sort }) {
+    const raw = String(trackId || targetId || detailUrl || "").trim();
+    let threadId = "";
+    const plMatch = /(?:playlist[:=]|id=)(\d+)/i.exec(raw);
+    if (raw.startsWith("playlist:") && plMatch) {
+      threadId = `A_PL_0_${plMatch[1]}`;
+    } else {
+      const songMatch = /(\d{4,})/.exec(raw);
+      if (songMatch) threadId = `R_SO_4_${songMatch[1]}`;
+    }
+    if (!threadId) return { items: [], total: 0, hasMore: false };
+
+    const pn = Math.max(1, Number(page || 1));
+    const limit = 20;
+    const offset = (pn - 1) * limit;
+    const json = neApiRaw(
+      ctx,
+      `/api/v1/resource/comments/${threadId}`,
+      { rid: threadId, limit, offset, beforeTime: 0 },
+      false
+    );
+    const seen = new Set();
+    const rawList = [];
+    if (pn === 1 && sort !== "latest" && Array.isArray(json.hotComments)) {
+      for (const hc of json.hotComments) rawList.push(hc);
+    }
+    if (Array.isArray(json.comments)) {
+      for (const c of json.comments) rawList.push(c);
+    }
+    const items = [];
+    for (const c of rawList) {
+      const mapped = mapNeteaseComment(c);
+      if (!mapped || seen.has(mapped.id)) continue;
+      seen.add(mapped.id);
+      items.push(mapped);
+    }
+    const total = Number(json.total || items.length);
+    return {
+      items,
+      total,
+      hasMore: Boolean(json.more) && offset + limit < total,
+    };
   },
 });

@@ -22,7 +22,7 @@ function mapTrack(t) {
 export default definePlugin({
   id: "audius",
   name: "Audius Public API",
-  version: "2.0.0",
+  version: "2.1.0",
   domain: "music",
   baseUrl: "https://api.audius.co",
   group: "独立 / 电子",
@@ -73,6 +73,52 @@ export default definePlugin({
       url,
       format: "mp3",
       bitrate: 320,
+    };
+  },
+  getComments(ctx, { targetId, trackId, detailUrl, page, sort }) {
+    let id = String(trackId || targetId || "").trim();
+    if (!id && detailUrl) {
+      const m = /\/tracks\/([^/?#]+)/i.exec(String(detailUrl));
+      if (m) id = decodeURIComponent(m[1]);
+    }
+    if (!id) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    const limit = 20;
+    const offset = (pn - 1) * limit;
+    const data = ctx.http
+      .get(`${API_BASE}/tracks/${encodeURIComponent(id)}/comments`, {
+        query: {
+          limit,
+          offset,
+          sort_method: sort === "latest" ? "newest" : "top",
+          app_name: "xmedia",
+        },
+      })
+      .json();
+    const list = Array.isArray(data && data.data) ? data.data : [];
+    const relatedUsers = new Map();
+    const users = (data && data.related && Array.isArray(data.related.users)) ? data.related.users : [];
+    for (const u of users) {
+      if (u && u.id) relatedUsers.set(String(u.id), u);
+    }
+    const mapComment = (c) => {
+      const u = (c && c.user) || relatedUsers.get(String((c && c.user_id) || "")) || {};
+      const pic = u.profile_picture || {};
+      return {
+        id: String((c && c.id) || ""),
+        author: String(u.name || u.handle || "Audius User"),
+        avatarUrl: pic["150x150"] || pic["480x480"] || undefined,
+        content: String((c && c.message) || "").trim(),
+        createdAt: c && c.created_at ? String(c.created_at) : undefined,
+        likes: Number((c && c.react_count) || 0) || 0,
+        replyCount: Number((c && c.reply_count) || 0) || 0,
+        replies: Array.isArray(c && c.replies) ? c.replies.map(mapComment).filter((x) => x.content) : [],
+      };
+    };
+    const items = list.map(mapComment).filter((x) => x.content);
+    return {
+      items,
+      hasMore: list.length >= limit,
     };
   },
 });
