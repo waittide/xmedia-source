@@ -1366,10 +1366,92 @@ function searchDirectTarget(ctx, keyword) {
   }
 }
 
+function resolveBiliOidAndCid(ctx, rawInputs) {
+  let target = null;
+  for (const raw of rawInputs) {
+    if (!raw) continue;
+    const parsed = parseBiliTarget(raw);
+    if (parsed) {
+      target = parsed;
+      break;
+    }
+  }
+  if (!target) return { aid: null, cid: null };
+
+  if (target.kind === "ugc") {
+    let aid = target.aid || null;
+    let cid = target.cid || null;
+    if (!aid || !cid) {
+      const viewParams = target.bvid ? { bvid: target.bvid } : { aid: target.aid };
+      const viewJson = biliApiGet(ctx, "/x/web-interface/view", viewParams, { wbi: false });
+      const vd = (viewJson && viewJson.data) || {};
+      aid = aid || vd.aid || null;
+      const pages = Array.isArray(vd.pages) ? vd.pages : [];
+      const targetPage = target.page || 1;
+      const matched = pages.find((p) => Number(p.page) === targetPage) || pages[0];
+      cid = cid || (matched && matched.cid) || vd.cid || null;
+    }
+    return { aid: aid ? String(aid) : null, cid: cid ? String(cid) : null };
+  }
+
+  // PGC (bangumi / movie)
+  const params = target.epId
+    ? { ep_id: target.epId }
+    : target.seasonId
+      ? { season_id: target.seasonId }
+      : null;
+  if (!params) return { aid: null, cid: null };
+  const pgcJson = biliApiGet(ctx, "/pgc/view/web/season", params, { wbi: false });
+  const r = (pgcJson && pgcJson.result) || {};
+  const eps = Array.isArray(r.episodes) ? r.episodes : [];
+  const ep =
+    (target.epId ? eps.find((e) => String(e.id) === String(target.epId)) : null) || eps[0] || null;
+  return {
+    aid: ep && ep.aid ? String(ep.aid) : null,
+    cid: ep && ep.cid ? String(ep.cid) : null,
+  };
+}
+
+function mapBiliReplyItem(r) {
+  if (!r || typeof r !== "object") return null;
+  const msg = nonEmpty(r.content && r.content.message);
+  if (!msg) return null;
+  const member = r.member || {};
+  const loc = nonEmpty(r.reply_control && r.reply_control.location);
+  const subReplies = Array.isArray(r.replies)
+    ? r.replies
+        .map((sub) => {
+          const sm = nonEmpty(sub && sub.content && sub.content.message);
+          if (!sm) return null;
+          const subMember = (sub && sub.member) || {};
+          return {
+            id: String(sub.rpid_str || sub.rpid || ""),
+            author: nonEmpty(subMember.uname) || "B站用户",
+            avatarUrl: normalizeHttpsUrl(subMember.avatar),
+            content: sm,
+            createdAt: Number(sub.ctime || 0) || undefined,
+            likes: Number(sub.like || 0) || 0,
+          };
+        })
+        .filter(Boolean)
+    : [];
+  return {
+    id: String(r.rpid_str || r.rpid || ""),
+    author: nonEmpty(member.uname) || "B站用户",
+    avatarUrl: normalizeHttpsUrl(member.avatar),
+    content: msg,
+    createdAt: Number(r.ctime || 0) || undefined,
+    likes: Number(r.like || 0) || 0,
+    replyCount: Number(r.rcount || subReplies.length || 0),
+    location: loc ? loc.replace(/^IP属地[：:]s*/i, "") : undefined,
+    replies: subReplies,
+  };
+}
+
 export default definePlugin({
   id: "bilibili",
   name: "哔哩哔哩 (Bilibili)",
-  version: "1.2.0",
+  version: "1.3.0",
   domain: "video",
   baseUrl: BASE_URL,
   group: "影视 · 官方平台",
@@ -1857,5 +1939,57 @@ export default definePlugin({
       return resolveUgcPlayInfo(ctx, target, quality);
     }
     return resolvePgcPlayInfo(ctx, target, quality);
+  },
+  getDanmaku(ctx, { playUrl, detailUrl, targetId }) {
+    const { cid } = resolveBiliOidAndCid(ctx, [playUrl, detailUrl, targetId]);
+    if (!cid) return { items: [], sourceLabel: "哔哩哔哩" };
+    const resp = ctx.http.get(`https://api.bilibili.com/x/v1/dm/list.so?oid=${encodeURIComponent(cid)}`, {
+      headers: {
+        Referer: BASE_URL + "/",
+        "User-Agent": DEFAULT_HEADERS["User-Agent"],
+      },
+    });
+    if (!resp.ok) return { items: [], sourceLabel: "哔哩哔哩" };
+    let xml = String(resp.text || "");
+    if (!xml.includes("<d ") && resp.bodyBase64) {
+      try {
+        xml = ctx.crypto.inflateRaw(resp.bodyBase64, "base64", "utf8");
+      } catch {
+        // ignore inflate error
+      }
+    }
+    return { xml, sourceLabel: "哔哩哔哩" };
+  },
+  getComments(ctx, { targetId, detailUrl, playUrl, page, sort }) {
+    const { aid } = resolveBiliOidAndCid(ctx, [playUrl, detailUrl, targetId]);
+    if (!aid) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    const sortCode = sort === "latest" ? 0 : 2;
+    const json = biliApiGet(
+      ctx,
+      "/x/v2/reply",
+      { type: 1, oid: aid, sort: sortCode, pn, ps: 20 },
+      { wbi: false }
+    );
+    const d = (json && json.data) || {};
+    const seen = new Set();
+    const rawList = [];
+    if (pn === 1 && sortCode === 2 && Array.isArray(d.hots)) {
+      for (const h of d.hots) rawList.push(h);
+    }
+    if (Array.isArray(d.replies)) {
+      for (const r of d.replies) rawList.push(r);
+    }
+    const items = [];
+    for (const r of rawList) {
+      const mapped = mapBiliReplyItem(r);
+      if (!mapped || seen.has(mapped.id)) continue;
+      seen.add(mapped.id);
+      items.push(mapped);
+    }
+    const pageInfo = d.page || {};
+    const total = Number(pageInfo.count || pageInfo.acount || items.length);
+    const hasMore = pn * 20 < total && Array.isArray(d.replies) && d.replies.length > 0;
+    return { items, total, hasMore };
   },
 });

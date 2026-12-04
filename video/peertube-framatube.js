@@ -26,7 +26,7 @@ function mapVideoItem(v) {
 export default definePlugin({
   id: "peertube-framatube",
   name: "PeerTube",
-  version: "2.2.0",
+  version: "2.3.0",
   domain: "video",
   baseUrl: HOST,
   group: "影视 · 开源公共",
@@ -180,5 +180,57 @@ export default definePlugin({
     }
 
     throw new Error("该 PeerTube 视频暂无可播放流地址");
+  },
+  getComments(ctx, { targetId, detailUrl, playUrl, page, sort }) {
+    let uuid = String(targetId || "").trim();
+    if (!uuid) {
+      const m = /\/videos\/([^/?#]+)/i.exec(String(detailUrl || playUrl || ""));
+      if (m) uuid = decodeURIComponent(m[1]);
+    }
+    if (!uuid) return { items: [], total: 0, hasMore: false };
+    const pn = Math.max(1, Number(page || 1));
+    const start = (pn - 1) * 20;
+    const data = ctx.http
+      .get(`${HOST}/api/v1/videos/${encodeURIComponent(uuid)}/comment-threads`, {
+        query: {
+          count: 20,
+          start,
+          sort: sort === "latest" ? "-createdAt" : "-totalReplies",
+        },
+      })
+      .json();
+    const list = Array.isArray(data && data.data) ? data.data : [];
+    const stripHtml = (s) =>
+      String(s || "")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/p>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, "\"")
+        .trim();
+    const items = list
+      .filter((c) => c && !c.isDeleted)
+      .map((c) => {
+        const acct = c.account || {};
+        const av = acct.avatars && acct.avatars[0] && acct.avatars[0].path;
+        return {
+          id: String(c.id || ""),
+          author: String(acct.displayName || acct.name || "PeerTube User"),
+          avatarUrl: av ? `${HOST}${av}` : undefined,
+          content: stripHtml(c.text),
+          createdAt: c.createdAt ? String(c.createdAt) : undefined,
+          likes: 0,
+          replyCount: Number(c.totalReplies || 0),
+        };
+      })
+      .filter((c) => c.content);
+    const total = Number((data && data.total) || items.length);
+    return {
+      items,
+      total,
+      hasMore: start + list.length < total,
+    };
   },
 });
